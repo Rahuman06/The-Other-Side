@@ -203,9 +203,70 @@
       .mobile-btn svg {
         pointer-events: none;
       }
+
+      #boot-loader {
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: linear-gradient(90deg, #0c0c0c 50%, #000000 50%);
+        color: #ffffff;
+        transition: opacity 0.25s ease;
+      }
+
+      #boot-loader .boot-title {
+        display: flex;
+        gap: 14px;
+        font-size: clamp(20px, 3vw, 28px);
+        font-weight: 700;
+        letter-spacing: 4px;
+        margin-bottom: 10px;
+      }
+
+      #boot-loader .boot-accent {
+        color: #00e5ff;
+      }
+
+      #boot-loader .boot-sub {
+        font-size: 11px;
+        color: #888888;
+        letter-spacing: 3px;
+        margin-bottom: 24px;
+      }
+
+      #boot-loader .boot-bar {
+        width: min(280px, 72vw);
+        height: 4px;
+        border-radius: 999px;
+        background: #1a1a1a;
+        overflow: hidden;
+      }
+
+      #boot-loader .boot-bar-fill {
+        width: 40%;
+        height: 100%;
+        background: #00e5ff;
+        border-radius: 999px;
+        animation: bootPulse 1.1s ease-in-out infinite;
+      }
+
+      @keyframes bootPulse {
+        0% { transform: translateX(-100%); }
+        100% { transform: translateX(280%); }
+      }
     </style>
   </head>
   <body>
+    <!-- Lightweight Instant Boot Splash (removed automatically once PreloadScene paints) -->
+    <div id="boot-loader" aria-label="Loading THE OTHER SIDE">
+      <div class="boot-title"><span>THE OTHER</span><span class="boot-accent">SIDE</span></div>
+      <div class="boot-sub">TWO WORLDS. ONE MIND.</div>
+      <div class="boot-bar"><div class="boot-bar-fill"></div></div>
+    </div>
+
     <!-- Animated Dual-World Responsive Ambient Backdrop -->
     <canvas id="backdrop-canvas"></canvas>
 

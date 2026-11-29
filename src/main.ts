@@ -7,15 +7,44 @@ export function initializeGame(): Phaser.Game {
   return new Phaser.Game(createGameConfig());
 }
 
-if (typeof window !== 'undefined') {
-  window.addEventListener('DOMContentLoaded', async () => {
-    // Start ambient dual-world backdrop filling mobile/display edges
-    BackdropRenderer.init();
+function registerOfflineServiceWorker(): void {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+  if (!window.location.protocol.startsWith('http')) return;
+  // Register only in production bundles after window load to avoid competing with initial boot
+  const metaEnv = (import.meta as unknown as { env?: { DEV?: boolean } }).env;
+  if (metaEnv?.DEV) return;
 
-    await pokiBridge.init();
-    const game = initializeGame();
-    (window as any).__PHASER_GAME__ = game;
-    (window as any).game = game;
+  window.addEventListener(
+    'load',
+    () => {
+      try {
+        void navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
+          // Graceful non-blocking fallback in strict sandboxed iframes
+        });
+      } catch {
+        // Non-blocking fallback
+      }
+    },
+    { once: true }
+  );
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener(
+    'DOMContentLoaded',
+    async () => {
+      if ((window as any).__PHASER_GAME__) return;
+
+      // Start ambient dual-world backdrop filling mobile/display edges
+      BackdropRenderer.init();
+      registerOfflineServiceWorker();
+
+      await pokiBridge.init();
+      if ((window as any).__PHASER_GAME__) return;
+
+      const game = initializeGame();
+      (window as any).__PHASER_GAME__ = game;
+      (window as any).game = game;
 
     // Refresh Phaser scale manager on browser resize or device rotation
     const checkResize = () => {
@@ -44,5 +73,7 @@ if (typeof window !== 'undefined') {
       const ro = new ResizeObserver(() => checkResize());
       ro.observe(container);
     }
-  });
+    },
+    { once: true }
+  );
 }

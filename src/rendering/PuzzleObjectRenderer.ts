@@ -91,7 +91,7 @@ export class PuzzleObjectRenderer {
       : (isReal ? '#FFFFFF' : '#000000');
     label.setColor(textColor);
     label.setDepth(18);
-    label.setAlpha(isCharacterPresent ? 0.35 : (isUnlocked ? 1.0 : 0.65));
+    label.setAlpha(isCharacterPresent ? 0.25 : (isUnlocked ? 1.0 : 0.65));
     label.setVisible(true);
   }
 

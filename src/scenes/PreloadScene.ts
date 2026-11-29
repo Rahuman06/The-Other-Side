@@ -6,9 +6,30 @@ import { StorageManager } from '../storage/StorageManager';
 export class PreloadScene extends Phaser.Scene {
   private ambientGfx!: Phaser.GameObjects.Graphics;
   private animTimer: number = 0;
+  private hasLoadError: boolean = false;
+  private isTransitioning: boolean = false;
+  private statusText!: Phaser.GameObjects.Text;
+  private percentText!: Phaser.GameObjects.Text;
+  private progressBar!: Phaser.GameObjects.Graphics;
+  private retryContainer: Phaser.GameObjects.Container | null = null;
+  private retryKeyHandler: ((e: KeyboardEvent) => void) | null = null;
+  private testFailAssetUrl: string | null = null;
 
   constructor() {
     super('PreloadScene');
+  }
+
+  public init(data?: { testFailAsset?: string }): void {
+    this.hasLoadError = false;
+    this.isTransitioning = false;
+    this.retryContainer = null;
+    this.testFailAssetUrl = data?.testFailAsset ?? null;
+    if (typeof document !== 'undefined') {
+      const bootLoader = document.getElementById('boot-loader');
+      if (bootLoader) {
+        bootLoader.remove();
+      }
+    }
   }
 
   public preload(): void {
@@ -74,10 +95,10 @@ export class PreloadScene extends Phaser.Scene {
     barBg.lineStyle(1, 0x333333, 0.8);
     barBg.strokeRoundedRect(barX - 1, barY - 1, barW + 2, barH + 2, 4);
 
-    const progressBar = this.add.graphics();
+    this.progressBar = this.add.graphics();
 
     // 5. Real-Time Percentage & Status Typography
-    const percentText = this.add
+    this.percentText = this.add
       .text(halfW, barY + 24, '0%', {
         fontFamily: 'system-ui, -apple-system, sans-serif',
         fontSize: '13px',
@@ -87,8 +108,8 @@ export class PreloadScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    const statusText = this.add
-      .text(halfW, barY + 44, 'CALIBRATING DIMENSIONAL RESONANCE...', {
+    this.statusText = this.add
+      .text(halfW, barY + 44, 'PREPARING GAME ENGINE...', {
         fontFamily: 'system-ui, -apple-system, sans-serif',
         fontSize: '10px',
         color: '#666666',
@@ -96,36 +117,122 @@ export class PreloadScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    this.load.on('progress', (value: number) => {
-      const pct = Math.floor(value * 100);
-      percentText.setText(`${pct}%`);
+    const drawProgress = (value: number, label?: string) => {
+      const clamped = Math.max(0, Math.min(1, value));
+      const pct = Math.floor(clamped * 100);
+      this.percentText.setText(`${pct}%`);
 
-      if (value < 0.35) {
-        statusText.setText('CALIBRATING DIMENSIONAL RESONANCE...');
-      } else if (value < 0.7) {
-        statusText.setText('SYNCHRONIZING DUAL MATRICES...');
-      } else if (value < 0.95) {
-        statusText.setText('INITIALIZING PUZZLE GEOMETRY...');
+      if (label) {
+        this.statusText.setText(label);
+      } else if (clamped < 0.5) {
+        this.statusText.setText('LOADING ESSENTIAL ASSETS...');
+      } else if (clamped < 1) {
+        this.statusText.setText('INITIALIZING PUZZLE GEOMETRY...');
       } else {
-        statusText.setText('DIMENSIONS CONNECTED');
+        this.statusText.setText('READY');
       }
 
-      progressBar.clear();
-      // Glowing Cyan Loading Fill
-      progressBar.fillStyle(0x00e5ff, 1);
-      progressBar.fillRoundedRect(barX, barY, Math.max(6, barW * value), barH, 3);
-      // Subtle glowing leading edge
-      if (value > 0.02) {
-        progressBar.fillStyle(0xffffff, 0.85);
-        progressBar.fillCircle(barX + barW * value, barY + barH / 2, 4);
+      this.progressBar.clear();
+      this.progressBar.fillStyle(0x00e5ff, 1);
+      if (clamped > 0) {
+        this.progressBar.fillRoundedRect(barX, barY, Math.max(6, barW * clamped), barH, 3);
+      }
+      if (clamped > 0.02) {
+        this.progressBar.fillStyle(0xffffff, 0.85);
+        this.progressBar.fillCircle(barX + barW * clamped, barY + barH / 2, 4);
+      }
+    };
+
+    this.load.on('progress', (value: number) => {
+      if (!this.hasLoadError) {
+        drawProgress(value);
       }
     });
 
     this.load.on('loaderror', (fileObj: Phaser.Loader.File) => {
-      console.warn('[PreloadScene] Non-fatal asset warning:', fileObj.key);
+      this.hasLoadError = true;
+      console.warn('[PreloadScene] Asset load interrupted:', fileObj.key);
+      this.statusText.setColor('#FF6666');
+      this.statusText.setText(`FAILED TO LOAD: ${fileObj.key.toUpperCase()} — CHECK CONNECTION`);
+      this.showRetryButton(halfW, barY + 92);
     });
 
+    if (this.testFailAssetUrl) {
+      this.load.image('essential_bundle', this.testFailAssetUrl);
+      this.testFailAssetUrl = null;
+      return;
+    }
+
     this.createGeometricCharacters();
+    if (!this.hasLoadError) {
+      drawProgress(1, 'DIMENSIONS CONNECTED');
+    }
+  }
+
+  private showRetryButton(x: number, y: number): void {
+    if (this.retryContainer) return;
+    const container = this.add.container(x, y);
+    const btnW = 180;
+    const btnH = 44;
+
+    const bg = this.add.graphics();
+    const render = (hover: boolean) => {
+      bg.clear();
+      bg.fillStyle(hover ? 0x202020 : 0x101010, 0.96);
+      bg.fillRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 6);
+      bg.lineStyle(1.5, hover ? 0xffffff : 0x00e5ff, 0.95);
+      bg.strokeRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 6);
+    };
+    render(false);
+    container.add(bg);
+
+    const txt = this.add
+      .text(0, 0, 'RETRY LOAD', {
+        fontFamily: 'system-ui, -apple-system, sans-serif',
+        fontSize: '13px',
+        fontStyle: 'bold',
+        color: '#FFFFFF',
+        letterSpacing: 1.5,
+      })
+      .setOrigin(0.5);
+    container.add(txt);
+
+    let retrying = false;
+    const triggerRetry = () => {
+      if (retrying || this.isTransitioning) return;
+      retrying = true;
+      this.cleanupRetryKey();
+      this.scene.restart();
+    };
+
+    const hit = this.add
+      .zone(0, 0, Math.max(48, btnW), Math.max(48, btnH))
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true });
+    hit.on('pointerover', () => render(true));
+    hit.on('pointerout', () => render(false));
+    hit.on('pointerdown', triggerRetry);
+    container.add(hit);
+
+    this.retryKeyHandler = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        triggerRetry();
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('keydown', this.retryKeyHandler);
+    }
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.cleanupRetryKey());
+    this.retryContainer = container;
+  }
+
+  private cleanupRetryKey(): void {
+    if (this.retryKeyHandler && typeof window !== 'undefined') {
+      window.removeEventListener('keydown', this.retryKeyHandler);
+      this.retryKeyHandler = null;
+    }
   }
 
   public update(_time: number, delta: number): void {
@@ -147,6 +254,9 @@ export class PreloadScene extends Phaser.Scene {
   }
 
   public create(): void {
+    if (this.hasLoadError || this.isTransitioning) return;
+    this.isTransitioning = true;
+    this.cleanupRetryKey();
     pokiBridge.gameLoadingFinished();
 
     if (typeof window !== 'undefined') {

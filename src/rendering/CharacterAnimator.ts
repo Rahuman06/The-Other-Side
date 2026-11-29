@@ -37,6 +37,8 @@ export class CharacterAnimator {
   private shadowWalkPhase: number = 0;
   private realIsWalking: boolean = false;
   private shadowIsWalking: boolean = false;
+  private realInExit: boolean = false;
+  private shadowInExit: boolean = false;
 
   // Scale and offset modifiers for squash/stretch and recoil
   public realScaleX: number = 1;
@@ -84,6 +86,22 @@ export class CharacterAnimator {
   public setPosition(isReal: boolean, x: number, y: number): void {
     const container = isReal ? this.realContainer : this.shadowContainer;
     container.setPosition(x, y);
+  }
+
+  public setExitState(isReal: boolean, inExit: boolean): void {
+    const container = isReal ? this.realContainer : this.shadowContainer;
+    this.scene.tweens.killTweensOf(container);
+    if (isReal) {
+      this.realInExit = inExit;
+    } else {
+      this.shadowInExit = inExit;
+    }
+    container.setScale(inExit ? 0.52 : 1);
+    container.setAlpha(inExit ? 0.42 : 1);
+  }
+
+  public isInExit(isReal: boolean): boolean {
+    return isReal ? this.realInExit : this.shadowInExit;
   }
 
   public update(_time: number, delta: number): void {
@@ -276,6 +294,12 @@ export class CharacterAnimator {
     onComplete?: () => void
   ): void {
     const container = isReal ? this.realContainer : this.shadowContainer;
+    this.scene.tweens.killTweensOf(container);
+    if (isReal && this.realInExit) {
+      this.leaveExit(true);
+    } else if (!isReal && this.shadowInExit) {
+      this.leaveExit(false);
+    }
     if (isReal) {
       this.realFacing = direction;
       this.realIsWalking = true;
@@ -489,6 +513,9 @@ export class CharacterAnimator {
   public triggerRespawn(realCoords: { x: number; y: number }, shadowCoords: { x: number; y: number }): void {
     this.shards = [];
     this.shardGraphics.clear();
+    this.realInExit = false;
+    this.shadowInExit = false;
+    this.scene.tweens.killTweensOf([this.realContainer, this.shadowContainer]);
 
     this.realContainer.setPosition(realCoords.x, realCoords.y);
     this.shadowContainer.setPosition(shadowCoords.x, shadowCoords.y);
@@ -496,6 +523,8 @@ export class CharacterAnimator {
     this.realContainer.setVisible(true);
     this.shadowContainer.setVisible(true);
 
+    this.realContainer.setAlpha(1);
+    this.shadowContainer.setAlpha(1);
     this.realContainer.setScale(0);
     this.shadowContainer.setScale(0);
 
@@ -510,18 +539,67 @@ export class CharacterAnimator {
   }
 
   /**
-   * Character Arrival at Exit: Subtle celebratory elevation flourish
+   * Direction-independent exit entry settle: cleanly scales and fades the stickman
+   * into the center of the exit doorway after arrival completes from any direction.
    */
-  public playExitArrival(isReal: boolean): void {
-    if (this.isReducedMotion) return;
+  public enterExit(isReal: boolean, onComplete?: () => void): void {
     const container = isReal ? this.realContainer : this.shadowContainer;
+    if (isReal) {
+      this.realInExit = true;
+    } else {
+      this.shadowInExit = true;
+    }
+
+    this.scene.tweens.killTweensOf(container);
+
+    if (this.isReducedMotion) {
+      container.setScale(0.52);
+      container.setAlpha(0.42);
+      onComplete?.();
+      return;
+    }
+
     this.scene.tweens.add({
       targets: container,
-      y: container.y - 5,
-      duration: 120,
-      yoyo: true,
-      ease: 'Sine.easeInOut',
+      scaleX: 0.52,
+      scaleY: 0.52,
+      alpha: 0.42,
+      duration: 110,
+      ease: 'Quad.easeOut',
+      onComplete: () => onComplete?.(),
     });
+  }
+
+  /**
+   * Restores normal scale and opacity when stepping back out of an exit.
+   */
+  public leaveExit(isReal: boolean): void {
+    const container = isReal ? this.realContainer : this.shadowContainer;
+    if (isReal) {
+      this.realInExit = false;
+    } else {
+      this.shadowInExit = false;
+    }
+    this.scene.tweens.killTweensOf(container);
+    container.setAlpha(1);
+    if (this.isReducedMotion) {
+      container.setScale(1);
+      return;
+    }
+    this.scene.tweens.add({
+      targets: container,
+      scaleX: 1,
+      scaleY: 1,
+      duration: 90,
+      ease: 'Quad.easeOut',
+    });
+  }
+
+  /**
+   * Backward-compatible alias invoking the safe centered exit entry animation.
+   */
+  public playExitArrival(isReal: boolean, onComplete?: () => void): void {
+    this.enterExit(isReal, onComplete);
   }
 
   private updateShards(delta: number): void {

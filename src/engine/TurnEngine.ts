@@ -254,15 +254,18 @@ export class TurnEngine {
       this.events.onCheckpointActivated?.(justActivatedCpId);
     }
 
-    // Step 9b: Check Exit Completion
+    // Step 9b: Lock completion state synchronously if both occupy exits
     if (result.bothAtExit) {
       this.gameState = 'COMPLETED';
-      this.events.onLevelComplete?.();
     }
 
-    // Step 10: Commit and start visual animation
+    // Step 10: Commit move results & start visual animation before showing completion modal
     this.events.onMoveCommitted?.(result);
     this.beginAnimation();
+
+    if (result.bothAtExit) {
+      this.events.onLevelComplete?.();
+    }
 
     return result;
   }

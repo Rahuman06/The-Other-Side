@@ -70,6 +70,7 @@ export class GameScene extends Phaser.Scene {
   private hasTriggeredOutro: boolean = false;
   private isResumingFromPause: boolean = false;
   private reopenPauseAfterChildModal: boolean = false;
+  private pendingWinModal: { moves: number; best: number } | null = null;
 
   // Previous puzzle mechanism states for audio event synthesis
   private prevSwitchStates: Map<string, boolean> = new Map();
@@ -93,6 +94,7 @@ export class GameScene extends Phaser.Scene {
     this.hasTriggeredOutro = false;
     this.isResumingFromPause = false;
     this.reopenPauseAfterChildModal = false;
+    this.pendingWinModal = null;
 
     this.storage = new StorageManager();
     const audio = AudioManager.getInstance();
@@ -563,6 +565,10 @@ export class GameScene extends Phaser.Scene {
 
     this.characterAnimator.setPosition(true, realCoords.x, realCoords.y);
     this.characterAnimator.setPosition(false, shadowCoords.x, shadowCoords.y);
+    this.characterAnimator.setExitState(true, this.session.player.isAtExit());
+    this.characterAnimator.setExitState(false, this.session.shadow.isAtExit());
+    this.previousPlayerAtExit = this.session.player.isAtExit();
+    this.previousShadowAtExit = this.session.shadow.isAtExit();
   }
 
   private setupInput(): void {
@@ -686,33 +692,53 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // 1b. Character Arrival energy response at exits
-    // Anticipation chime plays when one character arrives; dual victory chord is reserved for simultaneous win
+    // 1b. Track exit entry / departure cleanly across all 4 approach directions
     const bothAtExit = result.playerAtExit && result.shadowAtExit;
-    if (!bothAtExit) {
-      if (result.playerAtExit && !this.previousPlayerAtExit) {
-        this.vfxManager.spawnSparkBurst(realCoords.x, realCoords.y, 14, 0x00e5ff);
-        this.soundEffects.playExitArrival();
-        this.characterAnimator.playExitArrival(true);
-      }
-      if (result.shadowAtExit && !this.previousShadowAtExit) {
-        this.vfxManager.spawnSparkBurst(shadowCoords.x, shadowCoords.y, 14, 0x00e5ff);
-        this.soundEffects.playExitArrival();
-        this.characterAnimator.playExitArrival(false);
-      }
+    const playerEnteredExit = result.playerAtExit && !this.previousPlayerAtExit;
+    const shadowEnteredExit = result.shadowAtExit && !this.previousShadowAtExit;
+    const playerLeftExit = !result.playerAtExit && this.previousPlayerAtExit;
+    const shadowLeftExit = !result.shadowAtExit && this.previousShadowAtExit;
+
+    if (playerLeftExit) {
+      this.characterAnimator.leaveExit(true);
     }
+    if (shadowLeftExit) {
+      this.characterAnimator.leaveExit(false);
+    }
+
     this.previousPlayerAtExit = result.playerAtExit;
     this.previousShadowAtExit = result.shadowAtExit;
 
     // 1c. Track all mechanical puzzle state transitions and modulate dynamic thriller soundtrack
     this.updatePuzzleAudioEvents(result);
 
-    // 2. Animate Characters
+    // 2. Animate Characters, then play centered exit-entry settle once landed
     let completedTweens = 0;
     const onAnimationDone = () => {
       completedTweens++;
       if (completedTweens === 2) {
         this.session.turnEngine.endAnimation();
+        if (this.pendingWinModal && this.scene?.isActive('GameScene')) {
+          const pending = this.pendingWinModal;
+          this.pendingWinModal = null;
+          this.winModal.show(pending.moves, pending.best, false);
+        }
+      }
+    };
+
+    const handlePostMoveExit = (
+      isReal: boolean,
+      enteredExit: boolean,
+      coords: { x: number; y: number }
+    ) => {
+      if (enteredExit) {
+        this.vfxManager.spawnSparkBurst(coords.x, coords.y, 14, 0x00e5ff);
+        if (!bothAtExit) {
+          this.soundEffects.playExitArrival();
+        }
+        this.characterAnimator.enterExit(isReal, onAnimationDone);
+      } else {
+        onAnimationDone();
       }
     };
 
@@ -728,32 +754,38 @@ export class GameScene extends Phaser.Scene {
 
     if (result.playerMoved) {
       if (pDist > 1) {
-        // Portal warp
         const oldCoords = this.getScreenCoordinates(result.playerOldPosition, true);
-        this.characterAnimator.animatePortalWarp(true, oldCoords.x, oldCoords.y, realCoords.x, realCoords.y, onAnimationDone);
+        this.characterAnimator.animatePortalWarp(true, oldCoords.x, oldCoords.y, realCoords.x, realCoords.y, () => {
+          handlePostMoveExit(true, playerEnteredExit, realCoords);
+        });
       } else {
         const pDir: MoveDirection = result.playerNewPosition.x > result.playerOldPosition.x ? 'right'
           : result.playerNewPosition.x < result.playerOldPosition.x ? 'left'
           : result.playerNewPosition.y > result.playerOldPosition.y ? 'down' : 'up';
-        this.characterAnimator.animateMove(true, realCoords.x, realCoords.y, pDir, duration, onAnimationDone);
+        this.characterAnimator.animateMove(true, realCoords.x, realCoords.y, pDir, duration, () => {
+          handlePostMoveExit(true, playerEnteredExit, realCoords);
+        });
       }
     } else {
-      onAnimationDone();
+      handlePostMoveExit(true, playerEnteredExit, realCoords);
     }
 
     if (result.shadowMoved) {
       if (sDist > 1) {
-        // Portal warp
         const oldCoords = this.getScreenCoordinates(result.shadowOldPosition, false);
-        this.characterAnimator.animatePortalWarp(false, oldCoords.x, oldCoords.y, shadowCoords.x, shadowCoords.y, onAnimationDone);
+        this.characterAnimator.animatePortalWarp(false, oldCoords.x, oldCoords.y, shadowCoords.x, shadowCoords.y, () => {
+          handlePostMoveExit(false, shadowEnteredExit, shadowCoords);
+        });
       } else {
         const sDir: MoveDirection = result.shadowNewPosition.x > result.shadowOldPosition.x ? 'right'
           : result.shadowNewPosition.x < result.shadowOldPosition.x ? 'left'
           : result.shadowNewPosition.y > result.shadowOldPosition.y ? 'down' : 'up';
-        this.characterAnimator.animateMove(false, shadowCoords.x, shadowCoords.y, sDir, duration, onAnimationDone);
+        this.characterAnimator.animateMove(false, shadowCoords.x, shadowCoords.y, sDir, duration, () => {
+          handlePostMoveExit(false, shadowEnteredExit, shadowCoords);
+        });
       }
     } else {
-      onAnimationDone();
+      handlePostMoveExit(false, shadowEnteredExit, shadowCoords);
     }
   }
 
@@ -781,8 +813,9 @@ export class GameScene extends Phaser.Scene {
 
   private onRespawn(): void {
     this.knownDetonatedBombs.clear();
-    this.previousPlayerAtExit = false;
-    this.previousShadowAtExit = false;
+    this.pendingWinModal = null;
+    this.previousPlayerAtExit = this.session.player.isAtExit();
+    this.previousShadowAtExit = this.session.shadow.isAtExit();
     this.soundEffects.playRespawn();
     AudioManager.getInstance().setGameplayState('respawn');
     this.initializePuzzleAudioBaseline();
@@ -791,6 +824,12 @@ export class GameScene extends Phaser.Scene {
     const shadowCoords = this.getScreenCoordinates(this.session.shadow.position, false);
 
     this.characterAnimator.triggerRespawn(realCoords, shadowCoords);
+    if (this.previousPlayerAtExit) {
+      this.characterAnimator.setExitState(true, true);
+    }
+    if (this.previousShadowAtExit) {
+      this.characterAnimator.setExitState(false, true);
+    }
     this.renderStaticGrids();
   }
 
@@ -822,7 +861,12 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    // Levels 1-19: show completion modal seamlessly without disruptive ad breaks
+    // Wait briefly if characters are still animating into the exit doorways
+    if (this.session.turnEngine.isAnimationActive) {
+      this.pendingWinModal = { moves: this.movesCount, best };
+      return;
+    }
+
     this.winModal.show(this.movesCount, best, false);
   }
 

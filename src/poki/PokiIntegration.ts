@@ -69,10 +69,24 @@ export class PokiIntegration {
         window.PokiSDK.setDebug(options.debug);
       }
 
-      await window.PokiSDK.init();
+      // Guard slow/stalled SDK network init with a bounded timeout so game boot never hangs
+      const sdkTimeoutMs = 1500;
+      let timeoutId: ReturnType<typeof setTimeout> | null = null;
+      const didInit = await Promise.race<boolean>([
+        window.PokiSDK.init().then(() => true),
+        new Promise<boolean>((resolve) => {
+          timeoutId = setTimeout(() => resolve(false), sdkTimeoutMs);
+        }),
+      ]);
+      if (timeoutId !== null) clearTimeout(timeoutId);
+
       this.isInitialized = true;
-      this.isAvailable = true;
-      console.debug('[PokiIntegration] Poki SDK v2 successfully initialized');
+      this.isAvailable = didInit;
+      if (didInit) {
+        console.debug('[PokiIntegration] Poki SDK v2 successfully initialized');
+      } else {
+        console.debug('[PokiIntegration] PokiSDK init timed out; continuing in non-blocking mode');
+      }
     } catch (err) {
       // Something went wrong (ad blocker, network issue), but game must load anyway!
       console.debug('[PokiIntegration] PokiSDK init failed or adblocked; continuing in offline mode:', err);

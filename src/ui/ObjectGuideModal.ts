@@ -29,14 +29,14 @@ export interface GuideObjectEntry {
 export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
   {
     id: 'characters',
-    name: 'ENTANGLED PROTAGONISTS',
+    name: 'REAL & SHADOW WALKERS',
     category: 'CHARACTERS',
-    description: 'The twin souls inhabiting the dimensional divide: the Light Walker and the Shadow Walker.',
-    howItWorks: 'Directly commanded via directional input. Real World character follows normal inputs; Shadow World character mirrors horizontally.',
-    effect: 'Moves one grid tile per step unless blocked by solid barriers, walls, or closed doors.',
-    dangerOrLimitation: 'Vulnerable to kinetic saws, laser beams, bomb blasts, and abyss pits. If either character dies, the timeline resets.',
+    description: 'Both characters move together one tile at a time. Shadow mirrors left and right.',
+    howItWorks: 'Press move keys or touch buttons to step simultaneously in both worlds.',
+    effect: 'Moves one open tile per turn; push against a wall to adjust spacing.',
+    dangerOrLimitation: 'If either character hits a hazard, both reset to the last checkpoint.',
     worldAvailability: 'BOTH WORLDS',
-    crossWorldRelationship: 'Both characters move with one unified mind. Wall-buffering one character allows the other to reposition independently.',
+    crossWorldRelationship: 'Use walls in one world to align the other character.',
     renderExactAsset: (g, x, y, size, isReal) => {
       // Exact Stickman character from CharacterAnimator
       const color = isReal ? PALETTE.real.character : PALETTE.shadow.character;
@@ -87,14 +87,14 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
   },
   {
     id: 'exit',
-    name: 'EXIT GATEWAY',
+    name: 'EXIT',
     category: 'ENVIRONMENT',
-    description: 'Architectural doorway signaling spatial egress to the subsequent dimensional sector.',
-    howItWorks: 'Permanently stationed at designated exit coordinates in each world. Activates when occupied.',
-    effect: 'Illuminates with vibrant cyan aura. When both exits are occupied simultaneously, triggers level victory.',
-    dangerOrLimitation: 'Entering one exit is insufficient; the level will not complete until both characters reach their respective doors.',
+    description: 'Reach both exits at the same time to complete the level.',
+    howItWorks: 'Step inside the doorway tile from any direction in both worlds.',
+    effect: 'Clears the level once both characters occupy their exits.',
+    dangerOrLimitation: 'Entering only one exit will not finish the level.',
     worldAvailability: 'BOTH WORLDS',
-    crossWorldRelationship: 'Paired exit targets require precise coordinate synchronization to conclude the trial.',
+    crossWorldRelationship: 'Both the Real and Shadow exits must be occupied together.',
     hasMultipleStates: true,
     renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
       // Exact Exit from PuzzleObjectRenderer.renderExit
@@ -124,14 +124,14 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
   },
   {
     id: 'switch',
-    name: 'INDUSTRIAL RELAY SWITCH',
+    name: 'SWITCH',
     category: 'MECHANISMS',
-    description: 'Mechanical heavy toggle relay lever that shifts linked doors, emitters, or obstacles.',
-    howItWorks: 'Stepping onto the switch tile flips the lever and inverts or toggles its electrical state.',
-    effect: 'Opens or closes linked blast gates and power conduits.',
-    dangerOrLimitation: 'ACTIVATE_ONLY switches remain triggered once engaged; TOGGLE switches flip on every entry.',
+    description: 'Step on it to toggle linked doors, lasers, portals, or bombs.',
+    howItWorks: 'Activates automatically whenever a character steps onto the switch tile.',
+    effect: 'Opens or closes linked targets across either world.',
+    dangerOrLimitation: 'One-shot switches stay on; toggle switches flip on every step.',
     worldAvailability: 'BOTH WORLDS',
-    crossWorldRelationship: 'Most switches transmit control signals across the rift to actuate mechanisms in the opposite world.',
+    crossWorldRelationship: 'A switch in one world often unlocks a path in the other.',
     hasMultipleStates: true,
     renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
       // Exact Switch from PuzzleObjectRenderer.renderSwitches
@@ -168,12 +168,12 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     id: 'door',
     name: 'BLAST DOOR',
     category: 'MECHANISMS',
-    description: 'Heavy reinforced security bulkhead with interlocking chevron teeth.',
-    howItWorks: 'Maintains closed barrier state until electrical activation signal is received from switch or plate.',
-    effect: 'Fully impassable while closed. Retracts into side frame jambs when opened.',
-    dangerOrLimitation: 'Completely blocks characters, pushable blocks, and laser beams.',
+    description: 'Blocks movement and lasers while closed. Open it with a linked trigger.',
+    howItWorks: 'Retracts open when powered by a matching switch, pressure plate, or laser receiver.',
+    effect: 'Lets characters and laser beams pass freely once open.',
+    dangerOrLimitation: 'Be careful not to close a door in front of your path.',
     worldAvailability: 'BOTH WORLDS',
-    crossWorldRelationship: 'Often shields key conduits, portals, or rescue cells from early unauthorized entry.',
+    crossWorldRelationship: 'Often controlled by switches or plates in the opposite world.',
     hasMultipleStates: true,
     renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
       // Exact Blast Door from PuzzleObjectRenderer.renderDoors
@@ -214,14 +214,14 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
   },
   {
     id: 'saw',
-    name: 'KINETIC SAW BLADE',
+    name: 'MOVING SAW',
     category: 'HAZARDS',
-    description: 'Motorized high-velocity circular saw blade oscillating continuously on linear patrol track.',
-    howItWorks: 'Advances along predetermined coordinates every turn in lockstep with player movement.',
-    effect: 'Instantly lethal upon contact with any character.',
-    dangerOrLimitation: 'Cannot be stopped by conventional means unless suspended by a Cryo Time-Lock.',
+    description: 'Moves one tile along its track every turn. Touching it resets both characters.',
+    howItWorks: 'Patrols back and forth automatically on each valid move.',
+    effect: 'Lethal hazard that triggers checkpoint respawn on contact.',
+    dangerOrLimitation: 'Only a Cryo Time-Lock can freeze moving saws in place.',
     worldAvailability: 'BOTH WORLDS',
-    crossWorldRelationship: 'Because horizontal movement is inverted, dodging a saw in Real World may drive Shadow directly into blade path.',
+    crossWorldRelationship: 'Watch both worlds at once since horizontal moves are mirrored.',
     renderExactAsset: (g, x, y, size, isReal) => {
       // Exact Saw from PuzzleObjectRenderer.renderMovingHazards
       const r = size * 0.35;
@@ -266,14 +266,14 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
   },
   {
     id: 'bomb',
-    name: 'COUNTDOWN DEMOLITION BOMB',
+    name: 'COUNTDOWN BOMB',
     category: 'HAZARDS',
-    description: 'Heavy cast-iron demolition device with mechanical turn countdown timer.',
-    howItWorks: 'Armed upon step-activation or level start. Decrements timer value on every valid player turn.',
-    effect: 'Detonates when countdown reaches zero, obliterating destructible walls and killing actors in blast radius.',
-    dangerOrLimitation: 'Blast extends in a cross/square radius. Characters must clear the area before detonation.',
+    description: 'Counts down each turn when armed, then explodes to shatter cracked walls.',
+    howItWorks: 'Loses 1 turn per move; detonates at zero across surrounding tiles.',
+    effect: 'Destroys cracked walls in range and resets characters caught in the blast.',
+    dangerOrLimitation: 'Clear the blast zone before the timer hits zero.',
     worldAvailability: 'BOTH WORLDS',
-    crossWorldRelationship: 'Cross-world explosive shockwaves breach destructible cracked walls in the opposite world.',
+    crossWorldRelationship: 'Cross-world bombs shatter cracked walls in both worlds at once.',
     hasMultipleStates: true,
     renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
       // Exact Bomb from PuzzleObjectRenderer.renderBombs
@@ -312,14 +312,14 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
   },
   {
     id: 'portal',
-    name: 'SINGULARITY PORTAL',
+    name: 'PORTAL',
     category: 'DIMENSIONAL',
-    description: 'Quantum rift singularity that folds dimensional space and teleports entities on contact.',
-    howItWorks: 'Stepping into the vortex instantaneously transports actor or beam to target destination coordinates.',
-    effect: 'Transfers position seamlessly. Corrupted portals feature thorn barriers that restrict safe exit directions.',
-    dangerOrLimitation: 'Observe target coordinates carefully to avoid immediate hazards or confinement lockups.',
+    description: 'Teleports you or laser beams instantly to the linked destination tile.',
+    howItWorks: 'Step onto an active portal to warp to its paired target tile.',
+    effect: 'Relocates characters and redirects laser beams across the map.',
+    dangerOrLimitation: 'Corrupted red portals have spike edges and only allow safe entry.',
     worldAvailability: 'BOTH WORLDS',
-    crossWorldRelationship: 'Connects distant corridors or warps characters directly between Real World and Shadow World.',
+    crossWorldRelationship: 'Can link distant rooms or transfer lasers between worlds.',
     hasMultipleStates: true,
     renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
       // Exact Portal from PuzzleObjectRenderer.renderPortals
@@ -360,14 +360,14 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
   },
   {
     id: 'laser_emitter',
-    name: 'LASER EMITTER & BEAM',
+    name: 'LASER EMITTER',
     category: 'HAZARDS',
-    description: 'High-energy coherent ionization projector producing uninterrupted directional laser beams.',
-    howItWorks: 'Emits a lethal beam continuously along a cardinal direction until occluded by walls, mirrors, or blocks.',
-    effect: 'Lethal to characters. Powers optical laser receivers when aligned.',
-    dangerOrLimitation: 'Cannot be passed through without shielding or rerouting.',
+    description: 'Fires a deadly beam in a straight line until blocked or reflected.',
+    howItWorks: 'Projects continuously; stopped by walls, closed doors, and movable blocks.',
+    effect: 'Resets any character touched by the beam and powers receivers.',
+    dangerOrLimitation: 'Block the beam with a movable block or turn it off first.',
     worldAvailability: 'BOTH WORLDS',
-    crossWorldRelationship: 'Beams can pass through inter-dimensional portals to activate receivers in the opposite world.',
+    crossWorldRelationship: 'Beams can travel through portals or hit mirrors across rooms.',
     renderExactAsset: (g, x, y, size, isReal) => {
       // Exact Laser Emitter & Beam from PuzzleObjectRenderer
       const r = size * 0.34;
@@ -402,14 +402,14 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
   },
   {
     id: 'laser_mirror',
-    name: 'REFLECTIVE PRISM MIRROR',
+    name: 'LASER MIRROR',
     category: 'DIMENSIONAL',
-    description: 'High-precision 45-degree optical prism mirror with dielectric reflective coating.',
-    howItWorks: 'Redirects incident laser beams at exact 90-degree orthogonal angles.',
-    effect: 'Reroutes energy paths around walls and into receivers.',
-    dangerOrLimitation: 'Stepping on a rotatable mirror swivel changes orientation, altering beam trajectories across the arena.',
+    description: 'Bends an incoming laser beam by 90 degrees toward a new direction.',
+    howItWorks: 'Reflects beams cleanly; rotatable mirrors turn when stepped on.',
+    effect: 'Redirects laser paths around walls or toward receivers.',
+    dangerOrLimitation: 'Check where the reflected beam points before moving.',
     worldAvailability: 'BOTH WORLDS',
-    crossWorldRelationship: 'Directs laser energy through inter-dimensional portals into remote chambers.',
+    crossWorldRelationship: 'Aim lasers into portals or receivers to open gates.',
     renderExactAsset: (g, x, y, size, isReal) => {
       // Exact Laser Mirror from PuzzleObjectRenderer.renderLaserMirrors
       const s = size * 0.38;
@@ -437,14 +437,14 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
   },
   {
     id: 'laser_receiver',
-    name: 'OPTICAL LASER RECEIVER',
+    name: 'LASER RECEIVER',
     category: 'MECHANISMS',
-    description: 'Sensory target receptacle wired to remote blast doors or barrier fields.',
-    howItWorks: 'Continuously monitors for incoming laser beam illumination.',
-    effect: 'Upon laser beam contact, powers internal capacitor and unlocks linked blast gates.',
-    dangerOrLimitation: 'Ceases output immediately if laser beam is blocked or redirected away.',
+    description: 'Unlocks its linked door for as long as a laser beam hits it.',
+    howItWorks: 'Powers connected gates whenever hit by a matching laser beam.',
+    effect: 'Opens linked blast doors while powered.',
+    dangerOrLimitation: 'Blocking or redirecting the laser shuts the linked door again.',
     worldAvailability: 'BOTH WORLDS',
-    crossWorldRelationship: 'Frequently acts as the final gatekeeper for exit sanctuaries or rescue vaults.',
+    crossWorldRelationship: 'Often powers gates guarding exits or key rooms.',
     hasMultipleStates: true,
     renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
       // Exact Laser Receiver from PuzzleObjectRenderer.renderLaserReceivers
@@ -476,14 +476,14 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
   },
   {
     id: 'collapsing_floor',
-    name: 'CRACKED COLLAPSING FLOOR',
+    name: 'COLLAPSING FLOOR',
     category: 'ENVIRONMENT',
-    description: 'Fragile stone paving plate subject to cumulative mechanical stress fractures.',
-    howItWorks: 'Monitors actor step visits. Rated for 2 steps of physical tolerance.',
-    effect: 'Step 1: Displays deep fracture fissures. Step 2: Collapses into an infinite abyss pit.',
-    dangerOrLimitation: 'Once collapsed, stepping into the void results in an instant fall death.',
+    description: 'Cracks on the first step, then falls away into an impassable gap on the next step.',
+    howItWorks: 'Withstands two visits before collapsing permanently until reset.',
+    effect: 'Blocks that tile completely once collapsed.',
+    dangerOrLimitation: 'Plan your route carefully so you do not get stranded.',
     worldAvailability: 'BOTH WORLDS',
-    crossWorldRelationship: 'Forces strict forward momentum without repetitive backtracking.',
+    crossWorldRelationship: 'Resets cleanly if you reload at a checkpoint or restart.',
     hasMultipleStates: true,
     renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
       // Exact Collapsing Floor from PuzzleObjectRenderer.renderCollapsingFloors
@@ -517,14 +517,14 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
   },
   {
     id: 'pressure_plate',
-    name: '3D BEVELED PRESSURE PLATE',
+    name: 'PRESSURE PLATE',
     category: 'MECHANISMS',
-    description: 'Heavy floor-recessed contact plate with mechanical depth sensors.',
-    howItWorks: 'Actuates when weighted by a standing character or pushable stone block.',
-    effect: 'Engages linked circuits as long as physical weight is sustained.',
-    dangerOrLimitation: 'Releases immediately when weight is removed. Requires pushable blocks for permanent latching.',
+    description: 'Holds linked doors open only while a character or block stands on it.',
+    howItWorks: 'Presses down under weight and releases when left empty.',
+    effect: 'Keeps linked gates unlocked while pressed.',
+    dangerOrLimitation: 'Stepping off without a movable block closes the linked door.',
     worldAvailability: 'BOTH WORLDS',
-    crossWorldRelationship: 'Allows one character to stand on plate to hold open a conduit for the partner world.',
+    crossWorldRelationship: 'Stand one character or push a block onto a plate to hold a path open.',
     hasMultipleStates: true,
     renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
       // Exact Pressure Plate from PuzzleObjectRenderer.renderPressurePlates
@@ -556,14 +556,14 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
   },
   {
     id: 'destructible_wall',
-    name: 'CRACKED SEGMENTED WALL',
+    name: 'CRACKED WALL',
     category: 'ENVIRONMENT',
-    description: 'Weakened masonry partition marked with structural 4-quadrant stress lines.',
-    howItWorks: 'Impassable to movement until shattered by high-yield explosive ordnance.',
-    effect: 'Converts into permanent open floor tile upon bomb detonation.',
-    dangerOrLimitation: 'Cannot be breached by physical pushing; requires a bomb.',
+    description: 'Blocks your path until shattered by a nearby countdown bomb.',
+    howItWorks: 'Breaks open permanently when caught inside a bomb blast.',
+    effect: 'Turns into normal walkable floor once destroyed.',
+    dangerOrLimitation: 'Cannot be pushed; only bombs can clear cracked walls.',
     worldAvailability: 'BOTH WORLDS',
-    crossWorldRelationship: 'Cross-world bomb explosions shatter cracked walls across both dimensions simultaneously.',
+    crossWorldRelationship: 'Cross-world bombs can clear cracked walls in the other world too.',
     renderExactAsset: (g, x, y, size, isReal) => {
       // Exact Destructible Wall from PuzzleObjectRenderer.renderDestructibleWalls
       const s = size * 0.88;
@@ -581,14 +581,14 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
   },
   {
     id: 'time_lock',
-    name: 'CRYO TIME-LOCK',
+    name: 'TIME-LOCK',
     category: 'MECHANISMS',
-    description: 'Astronomical stasis chronometer that temporarily suspends hazard motion.',
-    howItWorks: 'Stepping onto the device activates a temporal stasis dome lasting for a set number of turns.',
-    effect: 'Completely freezes moving saws and kinetic hazards in their tracks.',
-    dangerOrLimitation: 'Stasis window is temporary. When turns expire, hazards resume motion immediately.',
+    description: 'Step on it to temporarily freeze moving saws for a few turns.',
+    howItWorks: 'Pauses hazard movement when triggered for its turn counter.',
+    effect: 'Lets you safely cross saw tracks while active.',
+    dangerOrLimitation: 'Saws start moving again once the freeze timer runs out.',
     worldAvailability: 'BOTH WORLDS',
-    crossWorldRelationship: 'Simultaneously freezes hazards across both Real World and Shadow World.',
+    crossWorldRelationship: 'Freezes moving saws in both worlds simultaneously.',
     renderExactAsset: (g, x, y, size, isReal) => {
       // Exact Time Lock from PuzzleObjectRenderer.renderTimeLocks
       const r = size * 0.38;
@@ -616,14 +616,14 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
   },
   {
     id: 'movable_block',
-    name: 'MAGNETIZED MOVABLE BLOCK',
+    name: 'MOVABLE BLOCK',
     category: 'MECHANISMS',
-    description: 'Heavy reinforced stone and alloy crate that can be pushed across open floor tiles.',
-    howItWorks: 'Walking into the block pushes it one tile forward if destination tile is clear.',
-    effect: 'Blocks lasers, depresses pressure plates, and shields actors from hazard paths.',
-    dangerOrLimitation: 'Can be trapped against corners or dead-ends if pushed without forward planning.',
+    description: 'Push onto open tiles to block lasers or hold down pressure plates.',
+    howItWorks: 'Walk into a block to slide it one tile if space behind it is free.',
+    effect: 'Stops laser beams and keeps pressure plates pressed.',
+    dangerOrLimitation: 'Avoid pushing a block into a corner where you cannot pull it out.',
     worldAvailability: 'BOTH WORLDS',
-    crossWorldRelationship: 'Affected by directional magnetic fields across both dimensions.',
+    crossWorldRelationship: 'Active magnetic fields can attract or repel magnetic blocks.',
     renderExactAsset: (g, x, y, size, isReal) => {
       // Exact Movable Block from PuzzleObjectRenderer.renderMovableBlocks
       const s = size * 0.42;
@@ -648,14 +648,14 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
   },
   {
     id: 'checkpoint',
-    name: 'SANCTUARY BEACON PLINTH',
+    name: 'CHECKPOINT',
     category: 'ENVIRONMENT',
-    description: 'Luminous monolithic stone plinth that stores spatial checkpoint snapshots.',
-    howItWorks: 'Step onto the beacon plinth to record player positions and active mechanism states.',
-    effect: 'Upon actor demise, resets characters safely to the checkpoint rather than the beginning of the level.',
-    dangerOrLimitation: 'Checkpoints record the global state at activation; ensure you are not cornered.',
+    description: 'Saves your paired checkpoint once both characters visit their beacons.',
+    howItWorks: 'Light both world beacons to lock in positions and puzzle state.',
+    effect: 'If either character dies later, both respawn at this saved checkpoint.',
+    dangerOrLimitation: 'Both worlds must reach their beacon before the checkpoint activates.',
     worldAvailability: 'BOTH WORLDS',
-    crossWorldRelationship: 'Records state for both Real World and Shadow World simultaneously.',
+    crossWorldRelationship: 'Restores positions and puzzle states across both worlds together.',
     renderExactAsset: (g, x, y, size, isReal) => {
       // Exact Checkpoint from PuzzleObjectRenderer.drawCheckpointPillar
       const col = isReal ? PALETTE.real.walls : PALETTE.shadow.walls;
@@ -1009,7 +1009,7 @@ export class ObjectGuideModal {
       // State label if multi-state
       if (item.hasMultipleStates) {
         const stateNote = scene.add
-          .text(-cardW / 2 + 98, previewY + previewBoxH / 2 + 10, '[ MULTI-STATE REVERSIBLE ]', {
+          .text(-cardW / 2 + 98, previewY + previewBoxH / 2 + 10, 'OFF  •  ON STATES', {
             fontFamily: 'system-ui, -apple-system, sans-serif',
             fontSize: '8px',
             color: '#00E5FF',
@@ -1018,15 +1018,15 @@ export class ObjectGuideModal {
         card.add(stateNote);
       }
 
-      // --- TEXT CONTENT ---
-      const textX = -cardW / 2 + 200;
-      const textMaxW = cardW - 220;
+      // --- CLEAN SHORT TEXT CONTENT ---
+      const textX = -cardW / 2 + 204;
+      const textMaxW = cardW - 224;
 
       // Title & Category badge
       const headerText = scene.add
-        .text(textX, -cardH / 2 + 12, `${item.name}`, {
+        .text(textX, -cardH / 2 + 18, item.name, {
           fontFamily: 'system-ui, -apple-system, sans-serif',
-          fontSize: '13.5px',
+          fontSize: '15px',
           fontStyle: 'bold',
           color: '#FFFFFF',
           letterSpacing: 1.2,
@@ -1035,9 +1035,9 @@ export class ObjectGuideModal {
       card.add(headerText);
 
       const badge = scene.add
-        .text(cardW / 2 - 16, -cardH / 2 + 14, `[ ${item.category} • ${item.worldAvailability} ]`, {
+        .text(cardW / 2 - 18, -cardH / 2 + 20, `[ ${item.category} ]`, {
           fontFamily: 'system-ui, -apple-system, sans-serif',
-          fontSize: '9.5px',
+          fontSize: '10px',
           fontStyle: 'bold',
           color: '#00E5FF',
           letterSpacing: 1,
@@ -1045,53 +1045,30 @@ export class ObjectGuideModal {
         .setOrigin(1, 0);
       card.add(badge);
 
-      // Description
+      // Primary short rule
       const desc = scene.add
-        .text(textX, -cardH / 2 + 34, `WHAT IT IS: ${item.description}`, {
+        .text(textX, -cardH / 2 + 52, item.description, {
           fontFamily: 'system-ui, -apple-system, sans-serif',
-          fontSize: '10.5px',
-          color: '#E0E0E0',
+          fontSize: '13px',
+          color: '#EDEDED',
           wordWrap: { width: textMaxW },
-          lineSpacing: 1.5,
+          lineSpacing: 4,
         })
         .setOrigin(0, 0);
       card.add(desc);
 
-      // How it works
-      const how = scene.add
-        .text(textX, -cardH / 2 + 64, `HOW IT WORKS: ${item.howItWorks}`, {
+      // Concise tip / warning
+      const tipColor = item.category === 'HAZARDS' ? '#FFAA00' : '#00E5FF';
+      const tipText = scene.add
+        .text(textX, -cardH / 2 + 106, `Note: ${item.dangerOrLimitation}`, {
           fontFamily: 'system-ui, -apple-system, sans-serif',
-          fontSize: '10.5px',
-          color: '#CCCCCC',
+          fontSize: '11.5px',
+          color: tipColor,
           wordWrap: { width: textMaxW },
-          lineSpacing: 1.5,
+          lineSpacing: 3,
         })
         .setOrigin(0, 0);
-      card.add(how);
-
-      // Danger / Limitation
-      const danger = scene.add
-        .text(textX, -cardH / 2 + 96, `DANGER / LIMITATION: ${item.dangerOrLimitation}`, {
-          fontFamily: 'system-ui, -apple-system, sans-serif',
-          fontSize: '10px',
-          color: '#FFAA00',
-          wordWrap: { width: textMaxW },
-          lineSpacing: 1.5,
-        })
-        .setOrigin(0, 0);
-      card.add(danger);
-
-      // Cross-World Relationship
-      const cross = scene.add
-        .text(textX, -cardH / 2 + 128, `CROSS-WORLD DYNAMICS: ${item.crossWorldRelationship}`, {
-          fontFamily: 'system-ui, -apple-system, sans-serif',
-          fontSize: '10px',
-          color: '#00E5FF',
-          wordWrap: { width: textMaxW },
-          lineSpacing: 1.5,
-        })
-        .setOrigin(0, 0);
-      card.add(cross);
+      card.add(tipText);
 
       this.contentContainer.add(card);
     });

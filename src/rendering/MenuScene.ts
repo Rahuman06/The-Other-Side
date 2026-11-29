@@ -175,6 +175,7 @@ export class MenuScene extends Phaser.Scene {
     this.scale.on('resize', onResize, this);
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      BackdropRenderer.setDimmed(false);
       this.scale.off('resize', onResize, this);
       if (this.menuKeyDownListener && typeof window !== 'undefined') {
         window.removeEventListener('keydown', this.menuKeyDownListener);
