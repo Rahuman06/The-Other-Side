@@ -258,15 +258,30 @@ test.describe('Exit Entry (All 4 Directions), Simplified Object Guide & Low-Netw
     await page.waitForSelector('#game-container canvas', { state: 'visible', timeout: 15000 });
     await page.waitForFunction(() => Boolean((window as unknown as { __PHASER_GAME__?: PhaserDebugGame }).__PHASER_GAME__));
 
-    // Intercept the retry test asset with 500 error first, then verify clicking/pressing Retry recovers
+    // Intercept the retry test asset with network abort first, then verify pressing Retry recovers
     await page.route('**/nonexistent-retry-asset.png', (route) => route.abort());
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
       const game = (window as unknown as { __PHASER_GAME__?: PhaserDebugGame }).__PHASER_GAME__ as unknown as {
         scene: { start: (k: string, d?: Record<string, unknown>) => void };
       };
       game.scene.start('PreloadScene', { testFailAsset: './nonexistent-retry-asset.png' });
     });
-    await page.waitForTimeout(300);
+    await page.waitForFunction(
+      () => {
+        const game = (window as unknown as { __PHASER_GAME__?: PhaserDebugGame }).__PHASER_GAME__ as unknown as {
+          scene: { getScene: (k: string) => unknown };
+        };
+        const preload = game?.scene.getScene('PreloadScene') as
+          | { hasLoadError?: boolean; retryContainer?: unknown }
+          | undefined;
+        return Boolean(preload?.hasLoadError && preload?.retryContainer);
+      },
+      { timeout: 5000 }
+    );
 
     const retryState = await page.evaluate(() => {
       const game = (window as unknown as { __PHASER_GAME__?: PhaserDebugGame }).__PHASER_GAME__ as unknown as {

@@ -196,7 +196,9 @@ export class SettingsModal {
         () => (this.storage.getProgress().reducedMotion ? 'ON' : 'OFF'),
         () => this.storage.getProgress().reducedMotion,
         () => {
-          this.storage.setReducedMotion(!this.storage.getProgress().reducedMotion);
+          const nextReduced = !this.storage.getProgress().reducedMotion;
+          this.storage.setReducedMotion(nextReduced);
+          BackdropRenderer.setReducedMotion(nextReduced);
         },
         (refresh) => {
           this.motionSync = refresh;

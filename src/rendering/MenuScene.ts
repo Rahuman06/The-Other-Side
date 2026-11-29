@@ -96,6 +96,7 @@ export class MenuScene extends Phaser.Scene {
     this.ambientGraphics = this.add.graphics().setDepth(1);
     this.ambientParticles = [];
     const isReduced = this.storage.getProgress().reducedMotion;
+    BackdropRenderer.setReducedMotion(isReduced);
     const particleCount = isReduced ? 0 : 28;
     for (let i = 0; i < particleCount; i++) {
       this.ambientParticles.push({

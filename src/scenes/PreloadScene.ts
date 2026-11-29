@@ -202,7 +202,7 @@ export class PreloadScene extends Phaser.Scene {
       if (retrying || this.isTransitioning) return;
       retrying = true;
       this.cleanupRetryKey();
-      this.scene.restart();
+      this.scene.restart({});
     };
 
     const hit = this.add

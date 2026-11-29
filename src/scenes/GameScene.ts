@@ -111,6 +111,7 @@ export class GameScene extends Phaser.Scene {
 
     const { width, height } = this.scale;
     const isReduced = this.storage.getProgress().reducedMotion;
+    BackdropRenderer.setReducedMotion(isReduced);
 
     // 1. World Backgrounds
     this.bgGraphics = this.add.graphics();
@@ -516,6 +517,7 @@ export class GameScene extends Phaser.Scene {
 
   private handleSurpriseTriggered(ev: SurpriseEventConfig): void {
     const isReduced = this.storage.getProgress().reducedMotion;
+    BackdropRenderer.setReducedMotion(isReduced);
     this.soundEffects.playSurpriseCue(ev.sound ?? 'shockwave');
 
     if (ev.targetPosition) {
@@ -539,6 +541,7 @@ export class GameScene extends Phaser.Scene {
 
   private handleWorldInversion(world: 'real' | 'shadow' | 'both', _isInverted: boolean): void {
     const isReduced = this.storage.getProgress().reducedMotion;
+    BackdropRenderer.setReducedMotion(isReduced);
     const isReal = world === 'real' || world === 'both';
     const centerX = isReal
       ? this.realOriginX + (this.levelDef.width * this.cellSize) / 2
@@ -667,6 +670,7 @@ export class GameScene extends Phaser.Scene {
     this.header.updateMoves(this.movesCount);
 
     const isReduced = this.storage.getProgress().reducedMotion;
+    BackdropRenderer.setReducedMotion(isReduced);
     const duration = isReduced ? 1 : ANIMATION.MOVE_DURATION;
 
     const realCoords = this.getScreenCoordinates(result.playerNewPosition, true);
