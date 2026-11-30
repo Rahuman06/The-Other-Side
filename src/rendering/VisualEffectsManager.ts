@@ -67,6 +67,7 @@ export class VisualEffectsManager {
   private hadActiveParticles: boolean = false;
   private hadActiveShockwaves: boolean = false;
   private hadAmbientMotes: boolean = false;
+  private ambientAccumSec: number = 0;
 
   constructor(scene: Phaser.Scene, isReducedMotion: boolean = false) {
     this.scene = scene;
@@ -155,8 +156,17 @@ export class VisualEffectsManager {
     this.timeLockPhase = (this.timeLockPhase + dt * 3.0) % (Math.PI * 2);
     this.magneticPulsePhase = (this.magneticPulsePhase + dt * 4.0) % (Math.PI * 2);
 
-    // 2. Update and render ambient motes
-    this.updateAmbientMotes(dt, profile.ambientMotesPerWorld);
+    // 2. Update and render ambient motes (throttled on BALANCED tier to spare mobile GPU)
+    const minAmbientStepSec = profile.tier === 'BALANCED' ? 0.032 : 0;
+    this.ambientAccumSec += dt;
+    if (profile.ambientMotesPerWorld <= 0 || this.isReducedMotion) {
+      this.updateAmbientMotes(dt, 0);
+      this.ambientAccumSec = 0;
+    } else if (this.ambientAccumSec >= minAmbientStepSec) {
+      const stepDt = this.ambientAccumSec;
+      this.ambientAccumSec = 0;
+      this.updateAmbientMotes(stepDt, profile.ambientMotesPerWorld);
+    }
 
     // 3. Update and render dynamic particles
     this.updateParticles(dt);

@@ -23,9 +23,11 @@ export class CharacterAnimator {
   public realContainer: Phaser.GameObjects.Container;
   public shadowContainer: Phaser.GameObjects.Container;
 
-  // Graphics objects for procedural stickman rendering
+  // Graphics objects for active movement stride rendering + cached idle GPU sprites
   private realGraphics: Phaser.GameObjects.Graphics;
   private shadowGraphics: Phaser.GameObjects.Graphics;
+  private realIdleSprite: Phaser.GameObjects.Image | null = null;
+  private shadowIdleSprite: Phaser.GameObjects.Image | null = null;
 
   // Animation states
   private idleTime: number = 0;
@@ -77,11 +79,50 @@ export class CharacterAnimator {
     this.realContainer.add(this.realGraphics);
     this.shadowContainer.add(this.shadowGraphics);
 
+    if (scene?.textures && typeof scene.make?.graphics === 'function' && typeof scene.add?.image === 'function') {
+      const rKey = this.ensureIdleTexture(true, this.realFacing);
+      const sKey = this.ensureIdleTexture(false, this.shadowFacing);
+      if (rKey && sKey) {
+        this.realIdleSprite = scene.add.image(0, 0, rKey);
+        this.shadowIdleSprite = scene.add.image(0, 0, sKey);
+        this.realContainer.add(this.realIdleSprite);
+        this.shadowContainer.add(this.shadowIdleSprite);
+        this.realGraphics.setVisible(false);
+        this.shadowGraphics.setVisible(false);
+      }
+    }
+
     this.shardGraphics = scene.add.graphics().setDepth(28);
 
     // Initial draw
     this.renderStickman(this.realGraphics, true, 0, this.realFacing);
     this.renderStickman(this.shadowGraphics, false, 0, this.shadowFacing);
+  }
+
+  private ensureIdleTexture(isReal: boolean, facing: MoveDirection): string | null {
+    const scene = this.scene;
+    if (!scene?.textures || typeof scene.make?.graphics !== 'function') return null;
+    const szKey = Math.round(this.cellSize);
+    const key = `__char_idle_${isReal ? 'real' : 'shadow'}_${facing}_${szKey}`;
+    if (scene.textures.exists(key)) return key;
+
+    const texSize = Math.ceil(this.cellSize * 1.1) + 4;
+    const tg = scene.make.graphics({ x: 0, y: 0 }, false);
+    tg.translateCanvas(texSize / 2, texSize / 2);
+    CharacterAnimator.renderProceduralStickman(
+      tg,
+      isReal,
+      this.cellSize,
+      0,
+      facing,
+      undefined,
+      undefined,
+      0,
+      true
+    );
+    tg.generateTexture(key, texSize, texSize);
+    tg.destroy();
+    return key;
   }
 
   public setCellSize(cellSize: number): void {
@@ -132,29 +173,82 @@ export class CharacterAnimator {
     this.realGraphics.setScale(this.realScaleX, this.realScaleY);
     this.shadowGraphics.setScale(this.shadowScaleX, this.shadowScaleY);
 
-    // Only re-tessellate stickman vector geometry when stride phase, facing, or cellSize changes
-    const targetRealPhase = this.realIsWalking ? this.realWalkPhase : 0;
-    if (
-      targetRealPhase !== this.lastRealWalkPhase ||
-      this.realFacing !== this.lastRealFacing ||
-      this.cellSize !== this.lastRealCellSize
-    ) {
-      this.renderStickman(this.realGraphics, true, targetRealPhase, this.realFacing);
-      this.lastRealWalkPhase = targetRealPhase;
-      this.lastRealFacing = this.realFacing;
-      this.lastRealCellSize = this.cellSize;
+    if (this.realIdleSprite) {
+      if (!this.realIsWalking) {
+        const key = this.ensureIdleTexture(true, this.realFacing);
+        if (key && this.realIdleSprite.texture.key !== key) {
+          this.realIdleSprite.setTexture(key);
+        }
+        this.realIdleSprite.setVisible(true);
+        this.realIdleSprite.setPosition(this.realOffsetX, floatAmount + this.realOffsetY);
+        this.realIdleSprite.setScale(this.realScaleX, this.realScaleY);
+        this.realGraphics.setVisible(false);
+      } else {
+        this.realIdleSprite.setVisible(false);
+        this.realGraphics.setVisible(true);
+        const targetRealPhase = this.realWalkPhase;
+        if (
+          targetRealPhase !== this.lastRealWalkPhase ||
+          this.realFacing !== this.lastRealFacing ||
+          this.cellSize !== this.lastRealCellSize
+        ) {
+          this.renderStickman(this.realGraphics, true, targetRealPhase, this.realFacing);
+          this.lastRealWalkPhase = targetRealPhase;
+          this.lastRealFacing = this.realFacing;
+          this.lastRealCellSize = this.cellSize;
+        }
+      }
+    } else {
+      const targetRealPhase = this.realIsWalking ? this.realWalkPhase : 0;
+      if (
+        targetRealPhase !== this.lastRealWalkPhase ||
+        this.realFacing !== this.lastRealFacing ||
+        this.cellSize !== this.lastRealCellSize
+      ) {
+        this.renderStickman(this.realGraphics, true, targetRealPhase, this.realFacing);
+        this.lastRealWalkPhase = targetRealPhase;
+        this.lastRealFacing = this.realFacing;
+        this.lastRealCellSize = this.cellSize;
+      }
     }
 
-    const targetShadowPhase = this.shadowIsWalking ? this.shadowWalkPhase : 0;
-    if (
-      targetShadowPhase !== this.lastShadowWalkPhase ||
-      this.shadowFacing !== this.lastShadowFacing ||
-      this.cellSize !== this.lastShadowCellSize
-    ) {
-      this.renderStickman(this.shadowGraphics, false, targetShadowPhase, this.shadowFacing);
-      this.lastShadowWalkPhase = targetShadowPhase;
-      this.lastShadowFacing = this.shadowFacing;
-      this.lastShadowCellSize = this.cellSize;
+    if (this.shadowIdleSprite) {
+      if (!this.shadowIsWalking) {
+        const key = this.ensureIdleTexture(false, this.shadowFacing);
+        if (key && this.shadowIdleSprite.texture.key !== key) {
+          this.shadowIdleSprite.setTexture(key);
+        }
+        this.shadowIdleSprite.setVisible(true);
+        this.shadowIdleSprite.setPosition(this.shadowOffsetX, floatAmount + this.shadowOffsetY);
+        this.shadowIdleSprite.setScale(this.shadowScaleX, this.shadowScaleY);
+        this.shadowGraphics.setVisible(false);
+      } else {
+        this.shadowIdleSprite.setVisible(false);
+        this.shadowGraphics.setVisible(true);
+        const targetShadowPhase = this.shadowWalkPhase;
+        if (
+          targetShadowPhase !== this.lastShadowWalkPhase ||
+          this.shadowFacing !== this.lastShadowFacing ||
+          this.cellSize !== this.lastShadowCellSize
+        ) {
+          this.renderStickman(this.shadowGraphics, false, targetShadowPhase, this.shadowFacing);
+          this.lastShadowWalkPhase = targetShadowPhase;
+          this.lastShadowFacing = this.shadowFacing;
+          this.lastShadowCellSize = this.cellSize;
+        }
+      }
+    } else {
+      const targetShadowPhase = this.shadowIsWalking ? this.shadowWalkPhase : 0;
+      if (
+        targetShadowPhase !== this.lastShadowWalkPhase ||
+        this.shadowFacing !== this.lastShadowFacing ||
+        this.cellSize !== this.lastShadowCellSize
+      ) {
+        this.renderStickman(this.shadowGraphics, false, targetShadowPhase, this.shadowFacing);
+        this.lastShadowWalkPhase = targetShadowPhase;
+        this.lastShadowFacing = this.shadowFacing;
+        this.lastShadowCellSize = this.cellSize;
+      }
     }
 
     // 2. Update disintegration shards

@@ -60,7 +60,16 @@ export class PerformanceMonitor {
   private lastTransitionAt: number = -10000;
   private listeners: Set<(profile: QualityProfile) => void> = new Set();
 
-  private constructor() {}
+  private constructor() {
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches &&
+      !window.matchMedia('(pointer: fine)').matches
+    ) {
+      this.tier = 'BALANCED';
+    }
+  }
 
   public static getInstance(): PerformanceMonitor {
     if (!PerformanceMonitor.instance) {
@@ -102,8 +111,8 @@ export class PerformanceMonitor {
     this.windowSumMs += deltaMs;
     this.windowCount++;
 
-    // Evaluate every ~45 frames (~0.75s - 1.5s)
-    if (this.windowCount < 45) return;
+    // Evaluate every ~30 frames (~0.5s - 1.0s) for responsive mobile adaptation
+    if (this.windowCount < 30) return;
 
     const avgMs = this.windowSumMs / this.windowCount;
     this.windowSumMs = 0;
@@ -113,20 +122,20 @@ export class PerformanceMonitor {
     const elapsedSinceChange = nowMs - this.lastTransitionAt;
 
     if (this.tier === 'HIGH') {
-      if (avgMs > 26) {
+      if (avgMs > 22) {
         this.slowWindows++;
         this.fastWindows = 0;
-        if (this.slowWindows >= 2 && elapsedSinceChange > 2500) {
+        if (this.slowWindows >= 2 && elapsedSinceChange > 2000) {
           this.setTier('BALANCED', nowMs);
         }
       } else {
         this.slowWindows = 0;
       }
     } else if (this.tier === 'BALANCED') {
-      if (avgMs > 40) {
+      if (avgMs > 32) {
         this.slowWindows++;
         this.fastWindows = 0;
-        if (this.slowWindows >= 2 && elapsedSinceChange > 3000) {
+        if (this.slowWindows >= 2 && elapsedSinceChange > 2500) {
           this.setTier('PERFORMANCE', nowMs);
         }
       } else if (avgMs < 17.5) {

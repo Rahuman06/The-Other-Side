@@ -14,22 +14,22 @@ describe('Performance Optimization Systems', () => {
     const mon = PerformanceMonitor.getInstance();
     expect(mon.getTier()).toBe('HIGH');
 
-    // Single brief spike window does not downgrade
-    for (let i = 0; i < 45; i++) mon.recordFrame(34, 1000 + i * 34);
+    // Single brief spike window (30 frames) does not downgrade
+    for (let i = 0; i < 30; i++) mon.recordFrame(34, 1000 + i * 34);
     expect(mon.getTier()).toBe('HIGH');
 
-    // Second consecutive slow window (>26ms avg) downgrades HIGH -> BALANCED
-    for (let i = 0; i < 45; i++) mon.recordFrame(34, 4000 + i * 34);
+    // Second consecutive slow window (>22ms avg) downgrades HIGH -> BALANCED
+    for (let i = 0; i < 30; i++) mon.recordFrame(34, 4000 + i * 34);
     expect(mon.getTier()).toBe('BALANCED');
     expect(mon.getProfile().backdropMinFrameMs).toBe(33);
 
     // Pause spikes > 140ms are ignored
-    for (let i = 0; i < 100; i++) mon.recordFrame(250, 5000 + i * 250);
+    for (let i = 0; i < 80; i++) mon.recordFrame(250, 5000 + i * 250);
     expect(mon.getTier()).toBe('BALANCED');
 
-    // Two slow >40ms windows past cooldown downgrade BALANCED -> PERFORMANCE
-    for (let i = 0; i < 45; i++) mon.recordFrame(52, 8000 + i * 52);
-    for (let i = 0; i < 45; i++) mon.recordFrame(52, 11000 + i * 52);
+    // Two slow >32ms windows past cooldown downgrade BALANCED -> PERFORMANCE
+    for (let i = 0; i < 30; i++) mon.recordFrame(42, 8000 + i * 42);
+    for (let i = 0; i < 30; i++) mon.recordFrame(42, 11000 + i * 42);
     expect(mon.getTier()).toBe('PERFORMANCE');
     expect(mon.getProfile().ambientMotesPerWorld).toBe(0);
     expect(mon.getProfile().enableLaserJitter).toBe(false);
@@ -42,7 +42,7 @@ describe('Performance Optimization Systems', () => {
 
     // Require 6 sustained fast windows past 8s cooldown to upgrade PERFORMANCE -> BALANCED
     for (let w = 0; w < 6; w++) {
-      for (let i = 0; i < 45; i++) {
+      for (let i = 0; i < 30; i++) {
         mon.recordFrame(16.6, 10000 + w * 1000 + i * 16.6);
       }
     }

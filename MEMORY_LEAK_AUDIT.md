@@ -5,20 +5,9 @@
 ---
 
 ## 1. Memory & Lifecycle Improvements Implemented
-
-1. **GPU Resource Destruction (`src/scenes/GameScene.ts` & `src/rendering/PuzzleObjectRenderer.ts`):**
-   - Destroyed `staticGridRT`, `statePuzzleRT`, scratch `staticGridGraphics`, `statePuzzleGraphics`, and `PuzzleObjectRenderer` cached `sawSprites` (`resetCache()`) inside `GameScene.shutdown()`.
-   - Removed unused `char_real` and `char_shadow` startup texture generation from `PreloadScene`.
-2. **Audio Timer & Node Cleanup (`src/audio/AtmosphericMusic.ts` & `src/audio/SoundEffects.ts`):**
-   - Registered `synthesizePianoNote()`'s 3.5-second `pianoFilter.disconnect()` timer inside `this.timerIds` and removed executed timer IDs immediately so `timerIds` stays bounded during long sessions.
-   - Attached `osc.onended` removal handlers to `triggerLevelCompleteBloom()` and `triggerEndingClimax()` chord nodes so finished nodes leave `this.activeNodes` promptly.
-   - Cached explosion white-noise `AudioBuffer` objects in a `WeakMap<AudioContext, AudioBuffer>` rather than allocating fresh buffers on every explosion.
-   - Fixed `SoundEffects.trackVoice()` fallback timeout leaks by clearing `fallbackTimer` inside `release()`.
-3. **Viewport Resize Listener Hygiene (`src/main.ts` & `src/rendering/BackdropRenderer.ts`):**
-   - Fixed uncancelled secondary resize timer (`resizeTimer2`) in `main.ts` and skipped redundant `ResizeObserver` `game.scale.refresh()` invocations when container pixel dimensions are unchanged.
-   - Replaced `Viewport` DOM queries inside `requestAnimationFrame` with event-driven `ResizeObserver` + `vpDirty` invalidation in `BackdropRenderer.ts`, and cached `edgeWash` / `auraGrad` gradients.
-4. **Zero-Allocation Hot Pools (`src/rendering/VisualEffectsManager.ts` & `src/rendering/CharacterAnimator.ts`):**
-   - Converted `Array.splice(i, 1)` removals inside per-frame particle, shockwave, and shard loops to O(1) swap-pop, and bounded active particle counts via `PerformanceMonitor` (`96 -> 48 -> 24`).
+- **GPU Resource Cleanup (`GameScene.ts`, `PuzzleObjectRenderer.ts`):** Destroyed `staticGridRT`, `statePuzzleRT`, scratch `staticGridGraphics`, `statePuzzleGraphics`, and cached `sawSprites` inside `GameScene.shutdown()`. Removed unused `char_real` / `char_shadow` texture generation at boot.
+- **Audio Timer & Node Hygiene (`AtmosphericMusic.ts`, `SoundEffects.ts`):** Tracked `synthesizePianoNote()` filter cleanup timers inside `timerIds` with self-removal on completion, added `onended` node cleanup on bloom/climax chords, cached explosion white-noise `AudioBuffer` per `AudioContext` (`WeakMap`), and cleared `trackVoice()` fallback timers cleanly in `release()`.
+- **Viewport Listener & Hot-Pool Stability (`main.ts`, `BackdropRenderer.ts`, `VisualEffectsManager.ts`, `CharacterAnimator.ts`):** Cleared secondary resize timers cleanly, replaced per-frame `getBoundingClientRect()` DOM queries with `ResizeObserver` caching, cached static backdrop gradient buffers, and converted array `.splice` removals in hot particle/shard/shockwave loops to O(1) swap-pop.
 
 ---
 
@@ -26,12 +15,10 @@
 
 *(Collected via Chrome DevTools Protocol `HeapProfiler.collectGarbage` + `Performance.getMetrics` (`JSHeapUsedSize`) in headless Edge.)*
 
-| Snapshot | Baseline Heap | Optimized Heap | Change |
+| Snapshot | Baseline Heap | Final Optimized Heap | Change |
 | --- | --- | --- | --- |
-| Desktop `1440×900` Main Menu | `18.42 MB` | **`8.97 MB`** | **`-51.3%`** |
-| Desktop `1440×900` Level 16 | `24.14 MB` | **`7.63 MB`** | **`-68.4%`** |
-| Desktop `1440×900` Level 20 | `12.95 MB` | **`9.18 MB`** | **`-29.1%`** |
-| Emulated Mobile `844×390` Level 20 | `11.80 MB` | **`9.20 MB`** | **`-22.0%`** |
-| Level 20 6-Cycle Hint/Modal/Restart Endurance (`4×` CPU) | `6.94 -> 8.04 MB` (`+1.10 MB`) | `6.90 -> 8.13 MB` (`+1.23 MB`) | Stable (~8.1 MB ceiling; bounded) |
-
-Zero unbounded listener accumulation or detached DOM modal growth observed across `ObjectGuideModal` (tab switching QA) and `release-qa.spec.ts`.
+| Desktop `1440×900` Main Menu | `18.42 MB` | **`7.06 MB`** | **`-61.7%`** |
+| Desktop `1440×900` Level 16 | `24.14 MB` | **`9.63 MB`** | **`-60.1%`** |
+| Desktop `1440×900` Level 20 | `12.95 MB` | **`11.17 MB`** | **`-13.7%`** |
+| Emulated Mobile `844×390` Level 20 | `11.80 MB` | **`11.01 MB`** | **`-6.7%`** |
+| Level 20 6-Cycle Restart/Modal Endurance (`4×` CPU) | `6.94 -> 8.04 MB` (`+1.10 MB`) | `6.92 -> 8.12 MB` (`+1.20 MB`) | Bounded ceiling (~8.1 MB) |

@@ -19,6 +19,13 @@ export function getResponsiveDimensions(): { width: number; height: number } {
 }
 
 export const createGameConfig = (): Phaser.Types.Core.GameConfig => {
+  // Disable heavy 4x WebGL MSAA on touch-only coarse-pointer mobile GPUs to eliminate tile-memory stalls
+  const isTouchOnlyMobile =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches &&
+    !window.matchMedia('(pointer: fine)').matches;
+
   return {
     type: 0, // Phaser.AUTO = 0
     parent: 'game-container',
@@ -31,7 +38,7 @@ export const createGameConfig = (): Phaser.Types.Core.GameConfig => {
     },
     render: {
       pixelArt: false,
-      antialias: true,
+      antialias: !isTouchOnlyMobile,
       powerPreference: 'high-performance',
       desynchronized: true,
       transparent: true,
