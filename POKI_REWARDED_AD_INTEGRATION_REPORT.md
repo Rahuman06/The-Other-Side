@@ -18,7 +18,7 @@
 
 ## 2. Official Poki SDK Rewarded Break Flow (`src/poki/PokiIntegration.ts`)
 
-`PokiIntegration.requestRewardedBreak(onPause, onResume)` executes the following sequence:
+Rewarded breaks are requested only after all **3 global free hint credits** (`freeHintsRemaining === 0`) have been used. `PokiIntegration.requestRewardedBreak(onPause, onResume)` executes the following sequence:
 
 1. **Duplicate / Re-entrancy Guard:** If `this.isAdPlaying === true`, immediately returns `{ rewarded: false, status: 'in_progress' }` without touching `window.PokiSDK`.
 2. **Explicit Platform Check:** If `!this.isRewardedAdPlatformSupported()`, returns `{ rewarded: false, status: 'unsupported_platform' }` with zero SDK calls or fake grants.

@@ -47,10 +47,12 @@ export class HintModal {
   private currentHints: LevelHintSet | undefined;
   private revealedTier: HintTier | null = null;
   private isAdPending: boolean = false;
+  private isActionProcessing: boolean = false;
   private statusMessage: string = '';
   private statusTone: 'info' | 'warning' | 'success' = 'info';
 
   private levelSubtitleText!: Phaser.GameObjects.Text;
+  private balanceText!: Phaser.GameObjects.Text;
   private readerHeaderText!: Phaser.GameObjects.Text;
   private readerBodyText!: Phaser.GameObjects.Text;
   private tierRows: TierRowUI[] = [];
@@ -113,7 +115,7 @@ export class HintModal {
     // 3. Header Section
     const topY = -this.modalH / 2;
     this.levelSubtitleText = scene.add
-      .text(0, topY + 28, 'LEVEL 01', {
+      .text(0, topY + 24, 'LEVEL 01', {
         fontFamily: 'system-ui, -apple-system, sans-serif',
         fontSize: '11px',
         fontStyle: 'bold',
@@ -124,9 +126,9 @@ export class HintModal {
     this.container.add(this.levelSubtitleText);
 
     const title = scene.add
-      .text(0, topY + 52, 'NEED A HINT?', {
+      .text(0, topY + 46, 'NEED A HINT?', {
         fontFamily: 'system-ui, -apple-system, sans-serif',
-        fontSize: '21px',
+        fontSize: '20px',
         fontStyle: 'bold',
         color: '#FFFFFF',
         letterSpacing: 3,
@@ -134,10 +136,21 @@ export class HintModal {
       .setOrigin(0.5);
     this.container.add(title);
 
-    const subtitle = scene.add
-      .text(0, topY + 76, 'Stuck on this puzzle? Get a little help.', {
+    this.balanceText = scene.add
+      .text(0, topY + 69, 'FREE HINTS REMAINING: 3 / 3', {
         fontFamily: 'system-ui, -apple-system, sans-serif',
-        fontSize: '12px',
+        fontSize: '11.5px',
+        fontStyle: 'bold',
+        color: '#00E5FF',
+        letterSpacing: 1.5,
+      })
+      .setOrigin(0.5);
+    this.container.add(this.balanceText);
+
+    const subtitle = scene.add
+      .text(0, topY + 89, 'Stuck on this puzzle? Get a little help.', {
+        fontFamily: 'system-ui, -apple-system, sans-serif',
+        fontSize: '11px',
         color: '#AAAAAA',
         letterSpacing: 0.4,
       })
@@ -146,7 +159,7 @@ export class HintModal {
 
     const divider = scene.add.graphics();
     divider.lineStyle(1, 0x2c2c2c, 0.95);
-    divider.lineBetween(-this.modalW / 2 + 24, topY + 96, this.modalW / 2 - 24, topY + 96);
+    divider.lineBetween(-this.modalW / 2 + 24, topY + 105, this.modalW / 2 - 24, topY + 105);
     this.container.add(divider);
 
     // 4. Progressive Hint Tiers (HINT 01, HINT 02, HINT 03)
@@ -156,8 +169,8 @@ export class HintModal {
       { tier: 3, title: 'HINT 03 — STRONG CLUE' },
     ];
 
-    const rowStartY = topY + 134;
-    const rowStepY = 66;
+    const rowStartY = topY + 141;
+    const rowStepY = 64;
     tiers.forEach((cfg, idx) => {
       const row = this.createHintTierRow(scene, cfg.tier, cfg.title, rowStartY + idx * rowStepY);
       this.tierRows.push(row);
@@ -165,9 +178,9 @@ export class HintModal {
     });
 
     // 5. Hint Reader / Status Display Panel
-    const readerY = topY + 394;
+    const readerY = topY + 398;
     const readerW = this.modalW - 48;
-    const readerH = 164;
+    const readerH = 158;
 
     const readerBg = scene.add.graphics();
     readerBg.fillStyle(0x101417, 0.96);
@@ -480,10 +493,22 @@ export class HintModal {
 
   private refreshUI(): void {
     const unlocked = this.storage.getUnlockedHintsForLevel(this.currentLevelId);
+    const balance = this.storage.getHintBalance();
+    const hasFreeCredits = balance.remaining > 0;
 
     this.levelSubtitleText.setText(
       `LEVEL ${String(this.currentLevelId).padStart(2, '0')}  •  ${this.currentLevelName.toUpperCase()}`
     );
+
+    if (hasFreeCredits) {
+      this.balanceText.setText(
+        `FREE HINTS REMAINING: ${balance.remaining} / ${balance.totalGranted}`
+      );
+      this.balanceText.setColor('#00E5FF');
+    } else {
+      this.balanceText.setText('NO FREE HINTS LEFT');
+      this.balanceText.setColor('#FFB74D');
+    }
 
     const platformSupported = pokiBridge.isRewardedAdPlatformSupported();
 
@@ -494,14 +519,20 @@ export class HintModal {
 
       if (isUnlocked) {
         row.tierLabel.setColor('#FFFFFF');
-        row.statusTag.setText(isRevealed ? 'REVEALED' : 'UNLOCKED — READY TO READ');
+        row.statusTag.setText(isRevealed ? 'REVEALED' : 'UNLOCKED — FREE TO READ');
         row.statusTag.setColor('#00E5FF');
         row.btnText.setText(isRevealed ? 'HIDE HINT' : 'REVEAL HINT');
       } else if (isAvailable) {
         row.tierLabel.setColor('#FFFFFF');
-        row.statusTag.setText('OPTIONAL REWARDED VIDEO');
-        row.statusTag.setColor('#999999');
-        row.btnText.setText(this.isAdPending ? 'LOADING AD...' : 'WATCH AD TO UNLOCK');
+        if (hasFreeCredits) {
+          row.statusTag.setText('USES 1 FREE HINT CREDIT');
+          row.statusTag.setColor('#00E5FF');
+          row.btnText.setText('USE FREE HINT');
+        } else {
+          row.statusTag.setText('OPTIONAL REWARDED VIDEO');
+          row.statusTag.setColor('#999999');
+          row.btnText.setText(this.isAdPending ? 'LOADING AD...' : 'WATCH AD TO UNLOCK');
+        }
       } else {
         row.tierLabel.setColor('#777777');
         row.statusTag.setText(`UNLOCK HINT 0${row.tier - 1} FIRST`);
@@ -535,41 +566,73 @@ export class HintModal {
       this.readerBodyText.setText('Click REVEAL HINT on any unlocked tier above to read your clue.');
       this.readerBodyText.setColor('#CCCCCC');
     } else {
-      this.readerHeaderText.setText('OPTIONAL HINT SYSTEM');
+      this.readerHeaderText.setText('GLOBAL HINT CREDITS');
       this.readerHeaderText.setColor('#00E5FF');
       this.readerBodyText.setText(
-        platformSupported
-          ? 'Watch an optional rewarded video to unlock progressive hints one step at a time.'
-          : 'Hint videos are only available on supported platforms (Poki). You can continue solving without hints.'
+        hasFreeCredits
+          ? `Use one of your ${balance.totalGranted} shared free hints on any level. Remaining: ${balance.remaining}.`
+          : platformSupported
+            ? 'No free hints left. Watch an optional rewarded video to unlock a hint.'
+            : 'No free hints left. Hint videos are only available on supported platforms (Poki).'
       );
       this.readerBodyText.setColor('#CCCCCC');
     }
   }
 
   public async handleTierAction(tier: HintTier): Promise<void> {
-    if (this.isAdPending || !this.container.visible) return;
+    if (this.isAdPending || this.isActionProcessing || !this.container.visible) return;
+    this.isActionProcessing = true;
+    const releaseDebounce = () => {
+      setTimeout(() => {
+        this.isActionProcessing = false;
+      }, 180);
+    };
 
     const unlocked = this.storage.getUnlockedHintsForLevel(this.currentLevelId);
 
-    // 1. Already unlocked -> Reveal or Hide without showing an ad
+    // 1. Already unlocked -> Reveal or Hide at zero cost (no credit or ad)
     if (unlocked.includes(tier)) {
       AudioManager.getInstance().sfx.playUiClick();
-      this.revealedTier = this.revealedTier === tier ? null : tier;
+      if (this.revealedTier === tier) {
+        this.revealedTier = null;
+      } else {
+        this.storage.markHintRevealed(this.currentLevelId, tier);
+        this.revealedTier = tier;
+      }
       this.statusMessage = '';
       this.refreshUI();
+      releaseDebounce();
       return;
     }
 
-    // 2. Enforce sequential progression: cannot unlock Hint 2 before Hint 1, etc.
+    // 2. Enforce sequential progression within each level: Hint 1 -> Hint 2 -> Hint 3
     if (!this.isTierAvailableToUnlock(tier, unlocked)) {
       AudioManager.getInstance().sfx.playUiClick();
       this.statusTone = 'info';
       this.statusMessage = `Unlock HINT 0${tier - 1} before unlocking HINT 0${tier}.`;
       this.refreshUI();
+      releaseDebounce();
       return;
     }
 
-    // 3. Explicit user request for Rewarded Ad via Poki SDK
+    // 3. If global free credits remain, spend exactly 1 free credit (no ad required)
+    if (this.storage.getFreeHintsRemaining() > 0) {
+      AudioManager.getInstance().sfx.playUiClick();
+      const res = this.storage.useFreeHintCredit(this.currentLevelId, tier);
+      if (res.success) {
+        this.revealedTier = tier;
+        this.statusTone = 'success';
+        this.statusMessage = '';
+        if (res.newlyUnlocked) {
+          this.callbacks.onHintUnlocked?.(this.currentLevelId, tier);
+        }
+        this.refreshUI();
+        releaseDebounce();
+        return;
+      }
+    }
+
+    // 4. Zero free credits left -> Voluntary Poki Rewarded Ad flow
     AudioManager.getInstance().sfx.playUiClick();
     this.isAdPending = true;
     this.revealedTier = null;
@@ -600,13 +663,14 @@ export class HintModal {
       audio.resumeFromAd();
       this.callbacks.onAdEnd?.();
       this.isAdPending = false;
+      this.isActionProcessing = false;
       this.setModalButtonsInteractive(true);
       KeyboardNavManager.getInstance().setEnabled(true);
     }
 
     // Only unlock when official Poki SDK strictly returned true
     if (resultRewarded) {
-      const { newlyUnlocked } = this.storage.unlockLevelHint(this.currentLevelId, tier);
+      const { newlyUnlocked } = this.storage.unlockHintViaRewardedAd(this.currentLevelId, tier);
       this.revealedTier = tier;
       this.statusTone = 'success';
       this.statusMessage = '';
@@ -639,6 +703,7 @@ export class HintModal {
     this.currentLevelId = levelId;
     this.currentLevelName = levelName;
     this.currentHints = getHintsForLevel(levelId);
+    this.isActionProcessing = false;
     this.statusMessage = '';
     this.statusTone = 'info';
 
@@ -685,6 +750,7 @@ export class HintModal {
 
   public hide(): void {
     if (this.isAdPending) return;
+    this.isActionProcessing = false;
     this.container.setVisible(false);
     this.container.setAlpha(1);
     this.container.setScale(1);

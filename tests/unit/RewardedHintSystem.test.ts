@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ALL_LEVELS } from '@/levels/levelsData';
 import { LEVEL_HINTS, getHintsForLevel } from '@/hints/levelHints';
-import { StorageManager } from '@/storage/StorageManager';
+import { StorageManager, INITIAL_FREE_HINT_CREDITS } from '@/storage/StorageManager';
 import { PokiIntegration } from '@/poki/PokiIntegration';
 import { InputController } from '@/systems/InputController';
 import { KeyboardNavManager } from '@/ui/KeyboardNavManager';
@@ -88,19 +88,87 @@ describe('Rewarded Hint System — Content, Persistence, Poki SDK & Input', () =
       expect(storage.getUnlockedHintsForLevel(3)).toEqual([1]);
     });
 
-    it('sanitizes malformed unlockedHints entries gracefully during migration', () => {
+    it('sanitizes malformed unlockedHints and corrupted credit counts gracefully during migration', () => {
       mockStore['the_other_side_save_v1'] = JSON.stringify({
         saveVersion: 1,
         unlockedLevel: 2,
+        freeHintsRemaining: 99,
+        rewardedHintUnlocks: -4,
         unlockedHints: {
           1: [1, 1, 99, 'bad', 2],
           999: [1],
           2: 'invalid',
         },
+        revealedHints: {
+          1: [1, 3], // 3 is not unlocked, should be stripped
+        },
       });
       const storage = new StorageManager(mockStorage);
       expect(storage.getUnlockedHintsForLevel(1)).toEqual([1, 2]);
+      expect(storage.getRevealedHintsForLevel(1)).toEqual([1]);
       expect(storage.getUnlockedHintsForLevel(2)).toEqual([]);
+      expect(storage.getFreeHintsRemaining()).toBe(INITIAL_FREE_HINT_CREDITS);
+      expect(storage.getHintBalance().rewardedUnlocks).toBe(0);
+    });
+
+    it('grants exactly 3 shared free hint credits across all 20 levels and never re-grants on refresh or level progression', () => {
+      const storage = new StorageManager(mockStorage);
+      expect(storage.getHintBalance()).toEqual({
+        totalGranted: 3,
+        remaining: 3,
+        rewardedUnlocks: 0,
+      });
+
+      // Spend 1 free hint on Levels 1, 5, and 10
+      expect(storage.useFreeHintCredit(1, 1).success).toBe(true);
+      expect(storage.getFreeHintsRemaining()).toBe(2);
+
+      // Re-using/revealing already unlocked hint must NOT consume a credit
+      const repeatSame = storage.useFreeHintCredit(1, 1);
+      expect(repeatSame.success).toBe(true);
+      expect(repeatSame.newlyUnlocked).toBe(false);
+      expect(storage.getFreeHintsRemaining()).toBe(2);
+
+      // Simulate completing Level 1 and moving forward — credits must NOT reset
+      storage.recordLevelCompletion(1, 4);
+      expect(storage.getFreeHintsRemaining()).toBe(2);
+
+      // Simulate browser refresh after spending 1 hint -> still 2 credits remaining
+      const afterRefresh = new StorageManager(mockStorage);
+      expect(afterRefresh.getFreeHintsRemaining()).toBe(2);
+      expect(afterRefresh.isHintUnlocked(1, 1)).toBe(true);
+      expect(afterRefresh.isHintRevealed(1, 1)).toBe(true);
+
+      // Spend 2nd on Level 5, 3rd on Level 10
+      expect(afterRefresh.useFreeHintCredit(5, 1).success).toBe(true);
+      expect(afterRefresh.getFreeHintsRemaining()).toBe(1);
+      expect(afterRefresh.useFreeHintCredit(10, 1).success).toBe(true);
+      expect(afterRefresh.getFreeHintsRemaining()).toBe(0);
+
+      // Fourth attempt via free credit fails safely without going negative
+      const fourthAttempt = afterRefresh.useFreeHintCredit(12, 1);
+      expect(fourthAttempt.success).toBe(false);
+      expect(afterRefresh.getFreeHintsRemaining()).toBe(0);
+      expect(afterRefresh.isHintUnlocked(12, 1)).toBe(false);
+
+      // Rewarded ad unlock after exhaustion increments rewardedHintUnlocks only once
+      const adRes = afterRefresh.unlockHintViaRewardedAd(12, 1);
+      expect(adRes.newlyUnlocked).toBe(true);
+      expect(afterRefresh.isHintUnlocked(12, 1)).toBe(true);
+      expect(afterRefresh.getHintBalance()).toEqual({
+        totalGranted: 3,
+        remaining: 0,
+        rewardedUnlocks: 1,
+      });
+    });
+
+    it('supports spending all 3 shared free hint credits on Level 1 cleanly', () => {
+      const storage = new StorageManager(mockStorage);
+      expect(storage.useFreeHintCredit(1, 1).success).toBe(true);
+      expect(storage.useFreeHintCredit(1, 2).success).toBe(true);
+      expect(storage.useFreeHintCredit(1, 3).success).toBe(true);
+      expect(storage.getFreeHintsRemaining()).toBe(0);
+      expect(storage.getUnlockedHintsForLevel(1)).toEqual([1, 2, 3]);
     });
   });
 

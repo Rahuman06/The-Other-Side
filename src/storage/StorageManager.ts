@@ -14,7 +14,11 @@ export interface GameProgress {
   completedLevels: number[]; // List of completed level IDs
   currentLevel: number; // Active level pointer (1..20)
   bestMoves: Record<number, number>; // levelId -> fewest moves
+  totalFreeHintsGranted: number; // Initially granted global free credits (3)
+  freeHintsRemaining: number; // Remaining shared free hint credits across all 20 levels
+  rewardedHintUnlocks: number; // Total hints unlocked via completed Poki rewarded ads
   unlockedHints: Record<number, number[]>; // levelId -> unlocked hint tiers (1 | 2 | 3)
+  revealedHints: Record<number, number[]>; // levelId -> hints revealed by player (1 | 2 | 3)
   achievements: string[]; // List of awarded achievement keys
   settings: GameSettings;
   muted: boolean; // Flat accessor for backward compatibility
@@ -24,6 +28,7 @@ export interface GameProgress {
   sfxVolume: number; // Flat accessor for backward compatibility
 }
 
+export const INITIAL_FREE_HINT_CREDITS = 3;
 export const CURRENT_SAVE_VERSION = 1;
 const STORAGE_KEY = 'the_other_side_save_v1';
 
@@ -131,7 +136,11 @@ export class StorageManager {
       completedLevels: [],
       currentLevel: 1,
       bestMoves: {},
+      totalFreeHintsGranted: INITIAL_FREE_HINT_CREDITS,
+      freeHintsRemaining: INITIAL_FREE_HINT_CREDITS,
+      rewardedHintUnlocks: 0,
       unlockedHints: {},
+      revealedHints: {},
       achievements: [],
       settings,
       muted: settings.muted,
@@ -212,19 +221,61 @@ export class StorageManager {
     }
 
     // 6. Unlocked Hints per level (validated & deduplicated)
-    const unlockedHints: Record<number, number[]> = {};
-    if (obj.unlockedHints && typeof obj.unlockedHints === 'object' && !Array.isArray(obj.unlockedHints)) {
-      for (const [k, v] of Object.entries(obj.unlockedHints)) {
-        const lvl = Number(k);
-        if (Number.isInteger(lvl) && lvl >= 1 && lvl <= 20 && Array.isArray(v)) {
-          const tiers = Array.from(
-            new Set(v.filter((t): t is number => typeof t === 'number' && Number.isInteger(t) && t >= 1 && t <= 3))
-          ).sort((a, b) => a - b);
-          if (tiers.length > 0) {
-            unlockedHints[lvl] = tiers;
+    const sanitizeHintMap = (rawMap: unknown): Record<number, number[]> => {
+      const cleaned: Record<number, number[]> = {};
+      if (rawMap && typeof rawMap === 'object' && !Array.isArray(rawMap)) {
+        for (const [k, v] of Object.entries(rawMap)) {
+          const lvl = Number(k);
+          if (Number.isInteger(lvl) && lvl >= 1 && lvl <= 20 && Array.isArray(v)) {
+            const tiers = Array.from(
+              new Set(v.filter((t): t is number => typeof t === 'number' && Number.isInteger(t) && t >= 1 && t <= 3))
+            ).sort((a, b) => a - b);
+            if (tiers.length > 0) {
+              cleaned[lvl] = tiers;
+            }
           }
         }
       }
+      return cleaned;
+    };
+
+    const unlockedHints = sanitizeHintMap(obj.unlockedHints);
+    const rawRevealed = sanitizeHintMap(obj.revealedHints);
+    // Keep revealedHints constrained to unlocked hints
+    const revealedHints: Record<number, number[]> = {};
+    for (const [k, tiers] of Object.entries(rawRevealed)) {
+      const lvl = Number(k);
+      const valid = tiers.filter((t) => (unlockedHints[lvl] ?? []).includes(t));
+      if (valid.length > 0) {
+        revealedHints[lvl] = valid;
+      }
+    }
+
+    const totalFreeHintsGranted = INITIAL_FREE_HINT_CREDITS;
+    const rewardedHintUnlocks =
+      typeof obj.rewardedHintUnlocks === 'number' &&
+      Number.isFinite(obj.rewardedHintUnlocks) &&
+      obj.rewardedHintUnlocks >= 0
+        ? Math.floor(obj.rewardedHintUnlocks)
+        : 0;
+
+    let freeHintsRemaining: number;
+    if (
+      typeof obj.freeHintsRemaining === 'number' &&
+      Number.isFinite(obj.freeHintsRemaining)
+    ) {
+      freeHintsRemaining = Math.max(
+        0,
+        Math.min(totalFreeHintsGranted, Math.floor(obj.freeHintsRemaining))
+      );
+    } else {
+      // Legacy save migration: deduct any non-rewarded unlocked hints without over-granting credits
+      const totalUnlockedCount = Object.values(unlockedHints).reduce(
+        (sum, arr) => sum + arr.length,
+        0
+      );
+      const nonRewardedUsed = Math.max(0, totalUnlockedCount - rewardedHintUnlocks);
+      freeHintsRemaining = Math.max(0, totalFreeHintsGranted - nonRewardedUsed);
     }
 
     // 7. Achievements
@@ -284,7 +335,11 @@ export class StorageManager {
       completedLevels: Array.from(new Set(completedLevels)).sort((a, b) => a - b),
       currentLevel,
       bestMoves,
+      totalFreeHintsGranted,
+      freeHintsRemaining,
+      rewardedHintUnlocks,
       unlockedHints,
+      revealedHints,
       achievements: Array.from(new Set(achievements)),
       settings,
       muted: settings.muted,
@@ -342,23 +397,41 @@ export class StorageManager {
       }
     }
 
-    const mergedHints: Record<number, number[]> = { ...current.unlockedHints };
-    if (partial.unlockedHints) {
-      for (const [k, v] of Object.entries(partial.unlockedHints)) {
+    const mergeHintMap = (
+      base: Record<number, number[]>,
+      incoming?: Record<number, number[]>
+    ): Record<number, number[]> => {
+      const merged: Record<number, number[]> = { ...base };
+      if (!incoming) return merged;
+      for (const [k, v] of Object.entries(incoming)) {
         const lvl = Number(k);
         if (Number.isInteger(lvl) && lvl >= 1 && lvl <= 20 && Array.isArray(v)) {
           const combined = Array.from(
             new Set([
-              ...(mergedHints[lvl] ?? []),
+              ...(merged[lvl] ?? []),
               ...v.filter((t): t is number => typeof t === 'number' && Number.isInteger(t) && t >= 1 && t <= 3),
             ])
           ).sort((a, b) => a - b);
           if (combined.length > 0) {
-            mergedHints[lvl] = combined;
+            merged[lvl] = combined;
           }
         }
       }
-    }
+      return merged;
+    };
+
+    const mergedHints = mergeHintMap(current.unlockedHints, partial.unlockedHints);
+    const mergedRevealed = mergeHintMap(current.revealedHints, partial.revealedHints);
+
+    const newFreeRemaining =
+      partial.freeHintsRemaining !== undefined
+        ? Math.max(0, Math.min(INITIAL_FREE_HINT_CREDITS, Math.floor(partial.freeHintsRemaining)))
+        : current.freeHintsRemaining;
+
+    const newRewardedUnlocks =
+      partial.rewardedHintUnlocks !== undefined
+        ? Math.max(current.rewardedHintUnlocks, Math.floor(partial.rewardedHintUnlocks))
+        : current.rewardedHintUnlocks;
 
     const updated: GameProgress = {
       saveVersion: CURRENT_SAVE_VERSION,
@@ -368,7 +441,11 @@ export class StorageManager {
       completedLevels: newCompleted,
       currentLevel: partial.currentLevel ?? (partial.unlockedLevel ?? current.currentLevel),
       bestMoves: { ...current.bestMoves, ...(partial.bestMoves ?? {}) },
+      totalFreeHintsGranted: INITIAL_FREE_HINT_CREDITS,
+      freeHintsRemaining: newFreeRemaining,
+      rewardedHintUnlocks: newRewardedUnlocks,
       unlockedHints: mergedHints,
+      revealedHints: mergedRevealed,
       achievements: Array.from(new Set([...current.achievements, ...(partial.achievements ?? [])])),
       settings: mergedSettings,
       muted: mergedSettings.muted,
@@ -458,6 +535,23 @@ export class StorageManager {
     }
   }
 
+  public getFreeHintsRemaining(): number {
+    return this.getProgress().freeHintsRemaining;
+  }
+
+  public getHintBalance(): {
+    totalGranted: number;
+    remaining: number;
+    rewardedUnlocks: number;
+  } {
+    const p = this.getProgress();
+    return {
+      totalGranted: p.totalFreeHintsGranted,
+      remaining: p.freeHintsRemaining,
+      rewardedUnlocks: p.rewardedHintUnlocks,
+    };
+  }
+
   public getUnlockedHintsForLevel(levelId: number): number[] {
     if (!Number.isInteger(levelId) || levelId < 1 || levelId > 20) {
       return [];
@@ -470,11 +564,76 @@ export class StorageManager {
     return this.getUnlockedHintsForLevel(levelId).includes(hintTier);
   }
 
+  public getRevealedHintsForLevel(levelId: number): number[] {
+    if (!Number.isInteger(levelId) || levelId < 1 || levelId > 20) {
+      return [];
+    }
+    const progress = this.getProgress();
+    return [...(progress.revealedHints[levelId] ?? [])];
+  }
+
+  public isHintRevealed(levelId: number, hintTier: 1 | 2 | 3): boolean {
+    return this.getRevealedHintsForLevel(levelId).includes(hintTier);
+  }
+
+  public markHintRevealed(levelId: number, hintTier: 1 | 2 | 3): GameProgress {
+    const current = this.getProgress();
+    if (!Number.isInteger(levelId) || levelId < 1 || levelId > 20) {
+      return current;
+    }
+    if (!(current.unlockedHints[levelId] ?? []).includes(hintTier)) {
+      return current;
+    }
+    const existing = current.revealedHints[levelId] ?? [];
+    if (existing.includes(hintTier)) {
+      return current;
+    }
+    return this.saveProgress({
+      revealedHints: {
+        [levelId]: [...existing, hintTier],
+      },
+    });
+  }
+
   /**
-   * Persists a newly unlocked hint tier for a specific level without modifying
-   * level completion state or other levels' hints.
+   * Consumes 1 global free hint credit atomically to unlock and reveal a hint tier
+   * for a specific level. Previously unlocked hints never consume credits.
    */
-  public unlockLevelHint(
+  public useFreeHintCredit(
+    levelId: number,
+    hintTier: 1 | 2 | 3
+  ): { success: boolean; newlyUnlocked: boolean; progress: GameProgress } {
+    const current = this.getProgress();
+    if (!Number.isInteger(levelId) || levelId < 1 || levelId > 20) {
+      return { success: false, newlyUnlocked: false, progress: current };
+    }
+    const existing = current.unlockedHints[levelId] ?? [];
+    if (existing.includes(hintTier)) {
+      // Already unlocked — reveal cleanly at zero cost
+      const updated = this.markHintRevealed(levelId, hintTier);
+      return { success: true, newlyUnlocked: false, progress: updated };
+    }
+    if (current.freeHintsRemaining <= 0) {
+      return { success: false, newlyUnlocked: false, progress: current };
+    }
+
+    const updated = this.saveProgress({
+      freeHintsRemaining: current.freeHintsRemaining - 1,
+      unlockedHints: {
+        [levelId]: [...existing, hintTier],
+      },
+      revealedHints: {
+        [levelId]: [...(current.revealedHints[levelId] ?? []), hintTier],
+      },
+    });
+    return { success: true, newlyUnlocked: true, progress: updated };
+  }
+
+  /**
+   * Records a rewarded-ad hint unlock strictly for a specific level & tier,
+   * preserving freeHintsRemaining and preventing duplicate reward grants.
+   */
+  public unlockHintViaRewardedAd(
     levelId: number,
     hintTier: 1 | 2 | 3
   ): { progress: GameProgress; newlyUnlocked: boolean } {
@@ -486,14 +645,26 @@ export class StorageManager {
     if (existing.includes(hintTier)) {
       return { progress: current, newlyUnlocked: false };
     }
-    const updatedTiers = Array.from(new Set([...existing, hintTier])).sort((a, b) => a - b);
     const updated = this.saveProgress({
+      rewardedHintUnlocks: current.rewardedHintUnlocks + 1,
       unlockedHints: {
-        ...current.unlockedHints,
-        [levelId]: updatedTiers,
+        [levelId]: [...existing, hintTier],
+      },
+      revealedHints: {
+        [levelId]: [...(current.revealedHints[levelId] ?? []), hintTier],
       },
     });
     return { progress: updated, newlyUnlocked: true };
+  }
+
+  /**
+   * Backward-compatible alias for rewarded hint unlock.
+   */
+  public unlockLevelHint(
+    levelId: number,
+    hintTier: 1 | 2 | 3
+  ): { progress: GameProgress; newlyUnlocked: boolean } {
+    return this.unlockHintViaRewardedAd(levelId, hintTier);
   }
 
   public startNewGame(userConfirmed: boolean): boolean {
