@@ -23,7 +23,6 @@ export default defineConfig(({ mode }) => {
             return html;
           }
           const pokiTag =
-            '  <link rel="preconnect" href="https://game-cdn.poki.com" crossorigin />\n' +
             '  <script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>\n';
           return html.replace('</head>', `${pokiTag}</head>`);
         },
