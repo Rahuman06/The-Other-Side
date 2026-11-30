@@ -49,3 +49,14 @@ Verified in live browser testing (`network_probe.mjs` + `tests/browser/exit-and-
 
 - Poki HTML injects `<script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>` only in Poki builds (`dist-poki/index.html`, `8,164 B`).
 - `PokiIntegration.ts` gracefully handles missing/blocked Poki SDK script so offline or restricted environments never soft-lock gameplay or fail boot.
+
+---
+
+## 5. Live GitHub Pages Production Verification
+
+Verified in headless Google Chrome (`159.0.8154.34`) against the pushed `gh-pages` deployment (`ac3b094`) at `https://rahuman06.github.io/The-Other-Side/`:
+
+- **HTTP Response:** `200 OK`
+- **Served Application Chunk:** `./assets/index-Dhaw1NA3.js` (`200 OK`) and `./assets/phaser-0YPJO2g1.js` (`200 OK`)
+- **Rendering & Gameplay Verification:** Intro skip -> `MenuScene` clean (`screenshots/live-gh-pages-menu.png`), `1280×720` (`16:9`) canvas verified, Level 1 solved in 4 moves -> `WinModal` visible (`screenshots/live-gh-pages-win.png`)
+- **Runtime Errors:** `0` `pageerror`s, `0` console errors
