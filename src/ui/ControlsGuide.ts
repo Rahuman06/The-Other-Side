@@ -23,7 +23,7 @@ export class ControlsGuide {
 
     // Shadow world footer controls
     const shadowControls = scene.add
-      .text(width - 40, footerY, 'TWO WORLDS  •  ONE MIND  •  P : PAUSE', {
+      .text(width - 40, footerY, 'H : HINT  •  P : PAUSE  •  ONE MIND', {
         fontFamily: 'system-ui, -apple-system, sans-serif',
         fontSize: '11px',
         color: PALETTE.shadow.secondaryHex,

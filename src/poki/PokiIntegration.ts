@@ -15,9 +15,24 @@ declare global {
   }
 }
 
+export type RewardedBreakStatus =
+  | 'rewarded'
+  | 'unavailable'
+  | 'not_ready'
+  | 'unsupported_platform'
+  | 'in_progress'
+  | 'error';
+
+export interface RewardedBreakResult {
+  rewarded: boolean;
+  status: RewardedBreakStatus;
+  message?: string;
+}
+
 export interface PokiIntegrationOptions {
   debug?: boolean;
   enableAdsInDev?: boolean;
+  pokiBuild?: boolean;
 }
 
 export class PokiIntegration {
@@ -29,6 +44,8 @@ export class PokiIntegration {
   private isAdPlaying = false;
   private isDevEnvironment = false;
   private enableAdsInDev = false;
+  private isPokiBuild: boolean =
+    typeof __IS_POKI_BUILD__ !== 'undefined' ? Boolean(__IS_POKI_BUILD__) : false;
 
   private loadingStarted = false;
   private loadingFinished = false;
@@ -53,9 +70,13 @@ export class PokiIntegration {
    * Resolves cleanly even if the SDK fails to load or is adblocked, ensuring gameplay is never blocked.
    */
   public async init(options: PokiIntegrationOptions = {}): Promise<void> {
+    if (options.pokiBuild !== undefined) {
+      this.isPokiBuild = Boolean(options.pokiBuild);
+    }
+    if (options.enableAdsInDev !== undefined) {
+      this.enableAdsInDev = Boolean(options.enableAdsInDev);
+    }
     if (this.isInitialized) return;
-
-    this.enableAdsInDev = !!options.enableAdsInDev;
 
     if (typeof window === 'undefined' || !window.PokiSDK) {
       console.debug('[PokiIntegration] Running in standalone/fallback mode (PokiSDK script not loaded)');
@@ -163,6 +184,18 @@ export class PokiIntegration {
     this.enableAdsInDev = enabled;
   }
 
+  public setPokiBuildEnabled(enabled: boolean): void {
+    this.isPokiBuild = Boolean(enabled);
+  }
+
+  /**
+   * Explicitly reflects whether rewarded hint ads are supported on this build/platform.
+   * Non-Poki builds (GitHub Pages, Netlify, local dev) return false unless explicitly enabled.
+   */
+  public isRewardedAdPlatformSupported(): boolean {
+    return this.isPokiBuild || this.enableAdsInDev;
+  }
+
   public isAdActive(): boolean {
     return this.isAdPlaying;
   }
@@ -209,35 +242,103 @@ export class PokiIntegration {
   }
 
   /**
-   * Rewarded video ad for optional in-game hints or skips.
+   * Rewarded video ad request with full status & strict reward verification.
+   * Only returns `{ rewarded: true, status: 'rewarded' }` when official PokiSDK.rewardedBreak()
+   * strictly resolves to boolean `true`.
    */
-  public async rewardedBreak(
+  public async requestRewardedBreak(
     onPause?: () => void,
     onResume?: () => void
-  ): Promise<boolean> {
-    if (this.isAdPlaying) return false;
+  ): Promise<RewardedBreakResult> {
+    if (this.isAdPlaying) {
+      return {
+        rewarded: false,
+        status: 'in_progress',
+        message: 'A video request is already in progress.',
+      };
+    }
 
-    if (!this.isAvailable || !window.PokiSDK) {
-      return false;
+    if (!this.isRewardedAdPlatformSupported()) {
+      return {
+        rewarded: false,
+        status: 'unsupported_platform',
+        message: 'Hint videos are only available on supported platforms (Poki).',
+      };
+    }
+
+    if (!this.isInitialized) {
+      return {
+        rewarded: false,
+        status: 'not_ready',
+        message: 'Ad service is not ready yet. Please try again in a moment.',
+      };
+    }
+
+    if (
+      !this.isAvailable ||
+      typeof window === 'undefined' ||
+      !window.PokiSDK ||
+      typeof window.PokiSDK.rewardedBreak !== 'function'
+    ) {
+      return {
+        rewarded: false,
+        status: 'unavailable',
+        message: 'No video is available right now. Please try again later.',
+      };
     }
 
     this.isAdPlaying = true;
     this.gameplayStop();
 
-    let success: boolean;
-    try {
-      success = await window.PokiSDK.rewardedBreak(() => {
+    let pausedCalled = false;
+    const ensurePaused = () => {
+      if (!pausedCalled) {
+        pausedCalled = true;
         onPause?.();
+      }
+    };
+
+    try {
+      ensurePaused();
+      const rawSuccess = await window.PokiSDK.rewardedBreak(() => {
+        ensurePaused();
       });
+
+      if (rawSuccess === true) {
+        return {
+          rewarded: true,
+          status: 'rewarded',
+        };
+      }
+
+      return {
+        rewarded: false,
+        status: 'unavailable',
+        message: 'No video is available right now. Please try again later.',
+      };
     } catch (err) {
       console.debug('[PokiIntegration] rewardedBreak error:', err);
-      success = false;
+      return {
+        rewarded: false,
+        status: 'error',
+        message: 'No video is available right now. Please try again later.',
+      };
     } finally {
       this.isAdPlaying = false;
       onResume?.();
     }
+  }
 
-    return success;
+  /**
+   * Rewarded video ad for optional in-game hints.
+   * Returns strict boolean true ONLY when PokiSDK.rewardedBreak() succeeds.
+   */
+  public async rewardedBreak(
+    onPause?: () => void,
+    onResume?: () => void
+  ): Promise<boolean> {
+    const result = await this.requestRewardedBreak(onPause, onResume);
+    return result.rewarded === true;
   }
 
   public get isSDKAvailable(): boolean {

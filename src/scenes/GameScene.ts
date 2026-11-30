@@ -7,6 +7,7 @@ import { PauseModal } from '../ui/PauseModal';
 import { WinModal } from '../ui/WinModal';
 import { ObjectGuideModal } from '../ui/ObjectGuideModal';
 import { SettingsModal } from '../ui/SettingsModal';
+import { HintModal } from '../ui/HintModal';
 import { GridPoint } from '../grid/GridPosition';
 import { TileType } from '../grid/TileType';
 import { LevelDefinition } from '../types/level';
@@ -43,6 +44,7 @@ export class GameScene extends Phaser.Scene {
   private winModal!: WinModal;
   private objectGuideModal!: ObjectGuideModal;
   private settingsModal!: SettingsModal;
+  private hintModal!: HintModal;
   private inputController!: InputController;
 
   // Grid layout metrics
@@ -153,6 +155,7 @@ export class GameScene extends Phaser.Scene {
       {
         onPause: () => this.togglePause(),
         onRestart: () => this.restartLevel(),
+        onHint: () => this.openHintModal(),
       }
     );
 
@@ -194,6 +197,9 @@ export class GameScene extends Phaser.Scene {
       if (!this.isAnyModalOpen()) {
         this.header.setHeaderInteractive(true);
         this.inputController.setEnabled(true);
+        if (this.session.turnEngine.state === 'PLAYING') {
+          pokiBridge.gameplayStart();
+        }
       }
       mobileControls.setVisible(isMobile && this.session.turnEngine.state === 'PLAYING' && !this.isAnyModalOpen());
     };
@@ -202,6 +208,10 @@ export class GameScene extends Phaser.Scene {
     this.objectGuideModal = new ObjectGuideModal(this, width, height, closeChildModalToContext);
 
     this.settingsModal = new SettingsModal(this, width, height, this.storage, closeChildModalToContext);
+
+    this.hintModal = new HintModal(this, width, height, this.storage, {
+      onClose: closeChildModalToContext,
+    });
 
     this.pauseModal = new PauseModal(this, width, height, {
       onResume: () => {
@@ -400,14 +410,17 @@ export class GameScene extends Phaser.Scene {
         {
           onPause: () => this.togglePause(),
           onRestart: () => this.restartLevel(),
+          onHint: () => this.openHintModal(),
         }
       );
+      this.header.setHeaderInteractive(!this.isAnyModalOpen());
     }
 
     if (this.pauseModal) this.pauseModal.setPosition(width / 2, height / 2);
     if (this.winModal) this.winModal.setPosition(width / 2, height / 2);
     if (this.settingsModal) this.settingsModal.setPosition(width / 2, height / 2);
     if (this.objectGuideModal) this.objectGuideModal.setPosition(width / 2, height / 2);
+    if (this.hintModal) this.hintModal.setPosition(width / 2, height / 2);
   }
 
   private getScreenCoordinates(gridPos: GridPoint, isReal: boolean): { x: number; y: number } {
@@ -579,6 +592,7 @@ export class GameScene extends Phaser.Scene {
       onDirection: (direction: MoveDirection) => this.handleDirectionInput(direction),
       onPause: () => this.togglePause(),
       onRestart: () => this.restartLevel(),
+      onHint: () => this.openHintModal(),
     });
 
     if (typeof window !== 'undefined') {
@@ -599,12 +613,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (
-        this.pauseModal.isVisible() ||
-        this.winModal.isVisible() ||
-        this.objectGuideModal?.isVisible() ||
-        this.settingsModal?.isVisible()
-      ) {
+      if (this.isAnyModalOpen() || pokiBridge.isAdActive()) {
         return;
       }
       if (pointer.y < 70 || pointer.y > this.scale.height - 40) return;
@@ -653,12 +662,7 @@ export class GameScene extends Phaser.Scene {
 
   private handleDirectionInput(direction: MoveDirection): void {
     if (this.session.turnEngine.state !== 'PLAYING') return;
-    if (
-      this.pauseModal?.isVisible() ||
-      this.winModal?.isVisible() ||
-      this.objectGuideModal?.isVisible() ||
-      this.settingsModal?.isVisible()
-    ) {
+    if (this.isAnyModalOpen() || pokiBridge.isAdActive()) {
       return;
     }
     this.lastAttemptedDirection = direction;
@@ -1041,14 +1045,29 @@ export class GameScene extends Phaser.Scene {
   }
 
   public restartLevel(): void {
+    if (pokiBridge.isAdActive() || this.hintModal?.isAdInProgress()) return;
     this.pauseModal.hide();
     this.winModal.hide();
+    this.hintModal?.hide();
     this.scene.restart({ levelId: this.levelId });
+  }
+
+  public openHintModal(): void {
+    if (this.session.turnEngine.state === 'COMPLETED') return;
+    if (this.isResumingFromPause || pokiBridge.isAdActive() || this.hintModal?.isAdInProgress()) return;
+    if (this.isAnyModalOpen()) return;
+
+    this.session.turnEngine.pause();
+    this.header.setHeaderInteractive(false);
+    this.inputController.setEnabled(false);
+    MobileControlsOverlay.getInstance().setVisible(false);
+    pokiBridge.gameplayStop();
+    this.hintModal.show(this.levelDef.id, this.levelDef.name);
   }
 
   public async togglePause(): Promise<void> {
     if (this.session.turnEngine.state === 'COMPLETED') return;
-    if (this.isResumingFromPause || pokiBridge.isAdActive()) return;
+    if (this.isResumingFromPause || pokiBridge.isAdActive() || this.hintModal?.isAdInProgress()) return;
 
     const isMobile =
       typeof window !== 'undefined' &&
@@ -1064,7 +1083,12 @@ export class GameScene extends Phaser.Scene {
       this.header.setPauseText('RESUME');
       pokiBridge.gameplayStop();
     } else {
-      if (this.objectGuideModal.isVisible() || this.settingsModal.isVisible() || this.winModal.isVisible()) {
+      if (
+        this.objectGuideModal.isVisible() ||
+        this.settingsModal.isVisible() ||
+        this.winModal.isVisible() ||
+        this.hintModal?.isVisible()
+      ) {
         return;
       }
       this.isResumingFromPause = true;
@@ -1097,7 +1121,8 @@ export class GameScene extends Phaser.Scene {
       this.pauseModal?.isVisible() ||
       this.winModal?.isVisible() ||
       this.objectGuideModal?.isVisible() ||
-      this.settingsModal?.isVisible()
+      this.settingsModal?.isVisible() ||
+      this.hintModal?.isVisible()
     );
   }
 

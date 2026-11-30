@@ -6,6 +6,7 @@ export interface InputTarget {
   onDirection: (direction: MoveDirection) => void;
   onPause?: () => void;
   onRestart?: () => void;
+  onHint?: () => void;
 }
 
 export class InputController {
@@ -132,6 +133,10 @@ export class InputController {
       case 'r':
         e.preventDefault?.();
         this.target.onRestart?.();
+        return true;
+      case 'h':
+        e.preventDefault?.();
+        this.target.onHint?.();
         return true;
       default:
         return false;

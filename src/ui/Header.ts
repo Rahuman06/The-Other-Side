@@ -5,6 +5,7 @@ import { AudioManager } from '../audio/AudioManager';
 export interface HeaderCallbacks {
   onPause: () => void;
   onRestart: () => void;
+  onHint?: () => void;
   onMenu?: () => void;
 }
 
@@ -135,17 +136,22 @@ export class Header {
       .setOrigin(0, 0);
     this.container.add(shadowLabel);
 
-    // Right action buttons: RESTART & PAUSE (Prominent, accessible touch targets)
-    const btnW = 96;
+    // Right action buttons: optional HINT, RESTART & PAUSE (Prominent, accessible touch targets)
+    const hasHint = typeof callbacks.onHint === 'function';
+    const btnW = hasHint ? 84 : 96;
     const btnH = 38;
     const btnY = 15;
+    const gap = hasHint ? 10 : 12;
+    const rightMargin = hasHint ? 36 : 40;
 
-    // Restart button
-    const restartBtnX = width - 40 - btnW * 2 - 12;
+    const pauseBtnX = width - rightMargin - btnW;
+    const restartBtnX = pauseBtnX - btnW - gap;
+    const hintBtnX = restartBtnX - btnW - gap;
+    const movesRightX = (hasHint ? hintBtnX : restartBtnX) - (hasHint ? 18 : 24);
 
-    // Live move counter — anchored safely to the left of the Restart button with guaranteed spacing
+    // Live move counter — anchored safely to the left of action buttons with guaranteed spacing
     this.movesText = scene.add
-      .text(restartBtnX - 24, 34, `MOVES: ${config.moves ?? 0}`, {
+      .text(movesRightX, 34, `MOVES: ${config.moves ?? 0}`, {
         fontFamily: 'system-ui, -apple-system, sans-serif',
         fontSize: '13px',
         fontStyle: 'bold',
@@ -154,6 +160,20 @@ export class Header {
       })
       .setOrigin(1, 0.5);
     this.container.add(this.movesText);
+
+    if (callbacks.onHint) {
+      this.createHeaderButton(
+        scene,
+        hintBtnX,
+        btnY,
+        btnW,
+        btnH,
+        'HINT',
+        () => callbacks.onHint?.(),
+        0x00e5ff,
+        '#00E5FF'
+      );
+    }
 
     this.createHeaderButton(
       scene,
@@ -166,7 +186,6 @@ export class Header {
     );
 
     // Pause button
-    const pauseBtnX = width - 40 - btnW;
     const { label: pText } = this.createHeaderButton(
       scene,
       pauseBtnX,
@@ -186,19 +205,22 @@ export class Header {
     w: number,
     h: number,
     text: string,
-    onClick: () => void
+    onClick: () => void,
+    borderColor: number = PALETTE.shadow.walls,
+    accentTextHex: string = '#CCCCCC'
   ): { border: Phaser.GameObjects.Graphics; label: Phaser.GameObjects.Text } {
     const g = scene.add.graphics();
-    g.lineStyle(1.5, PALETTE.shadow.walls, 0.7);
+    g.lineStyle(1.5, borderColor, borderColor === PALETTE.shadow.walls ? 0.7 : 0.85);
     g.strokeRoundedRect(x, y, w, h, 6);
     this.container.add(g);
 
+    const baseTextColor = borderColor === PALETTE.shadow.walls ? PALETTE.shadow.text : accentTextHex;
     const label = scene.add
       .text(x + w / 2, y + h / 2, text, {
         fontFamily: 'system-ui, -apple-system, sans-serif',
         fontSize: '13px',
         fontStyle: 'bold',
-        color: PALETTE.shadow.text,
+        color: baseTextColor,
         letterSpacing: 1.2,
       })
       .setOrigin(0.5);
@@ -210,21 +232,25 @@ export class Header {
       .setInteractive({ useHandCursor: true });
 
     let isProcessing = false;
-    hit.on('pointerdown', () => {
-      if (!this.isInteractiveEnabled || isProcessing) return;
-      isProcessing = true;
-      AudioManager.getInstance().sfx.playUiClick();
-      onClick();
-      setTimeout(() => {
-        isProcessing = false;
-      }, 300);
-    });
+    hit.on(
+      'pointerdown',
+      (_p: Phaser.Input.Pointer, _lx: number, _ly: number, event?: Phaser.Types.Input.EventData) => {
+        if (event && event.stopPropagation) event.stopPropagation();
+        if (!this.isInteractiveEnabled || isProcessing) return;
+        isProcessing = true;
+        AudioManager.getInstance().sfx.playUiClick();
+        onClick();
+        setTimeout(() => {
+          isProcessing = false;
+        }, 300);
+      }
+    );
     hit.on('pointerover', () => {
       if (!this.isInteractiveEnabled) return;
-      label.setColor('#CCCCCC');
+      label.setColor(borderColor === PALETTE.shadow.walls ? '#CCCCCC' : '#FFFFFF');
     });
     hit.on('pointerout', () => {
-      label.setColor(PALETTE.shadow.text);
+      label.setColor(baseTextColor);
     });
 
     this.container.add(hit);

@@ -6,6 +6,9 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: './',
+    define: {
+      __IS_POKI_BUILD__: JSON.stringify(isPoki),
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),

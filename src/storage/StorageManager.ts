@@ -14,6 +14,7 @@ export interface GameProgress {
   completedLevels: number[]; // List of completed level IDs
   currentLevel: number; // Active level pointer (1..20)
   bestMoves: Record<number, number>; // levelId -> fewest moves
+  unlockedHints: Record<number, number[]>; // levelId -> unlocked hint tiers (1 | 2 | 3)
   achievements: string[]; // List of awarded achievement keys
   settings: GameSettings;
   muted: boolean; // Flat accessor for backward compatibility
@@ -130,6 +131,7 @@ export class StorageManager {
       completedLevels: [],
       currentLevel: 1,
       bestMoves: {},
+      unlockedHints: {},
       achievements: [],
       settings,
       muted: settings.muted,
@@ -209,7 +211,23 @@ export class StorageManager {
       }
     }
 
-    // 6. Achievements
+    // 6. Unlocked Hints per level (validated & deduplicated)
+    const unlockedHints: Record<number, number[]> = {};
+    if (obj.unlockedHints && typeof obj.unlockedHints === 'object' && !Array.isArray(obj.unlockedHints)) {
+      for (const [k, v] of Object.entries(obj.unlockedHints)) {
+        const lvl = Number(k);
+        if (Number.isInteger(lvl) && lvl >= 1 && lvl <= 20 && Array.isArray(v)) {
+          const tiers = Array.from(
+            new Set(v.filter((t): t is number => typeof t === 'number' && Number.isInteger(t) && t >= 1 && t <= 3))
+          ).sort((a, b) => a - b);
+          if (tiers.length > 0) {
+            unlockedHints[lvl] = tiers;
+          }
+        }
+      }
+    }
+
+    // 7. Achievements
     let achievements: string[] = [];
     if (Array.isArray(obj.achievements)) {
       achievements = obj.achievements.filter((a): a is string => typeof a === 'string' && a.trim().length > 0);
@@ -266,6 +284,7 @@ export class StorageManager {
       completedLevels: Array.from(new Set(completedLevels)).sort((a, b) => a - b),
       currentLevel,
       bestMoves,
+      unlockedHints,
       achievements: Array.from(new Set(achievements)),
       settings,
       muted: settings.muted,
@@ -323,6 +342,24 @@ export class StorageManager {
       }
     }
 
+    const mergedHints: Record<number, number[]> = { ...current.unlockedHints };
+    if (partial.unlockedHints) {
+      for (const [k, v] of Object.entries(partial.unlockedHints)) {
+        const lvl = Number(k);
+        if (Number.isInteger(lvl) && lvl >= 1 && lvl <= 20 && Array.isArray(v)) {
+          const combined = Array.from(
+            new Set([
+              ...(mergedHints[lvl] ?? []),
+              ...v.filter((t): t is number => typeof t === 'number' && Number.isInteger(t) && t >= 1 && t <= 3),
+            ])
+          ).sort((a, b) => a - b);
+          if (combined.length > 0) {
+            mergedHints[lvl] = combined;
+          }
+        }
+      }
+    }
+
     const updated: GameProgress = {
       saveVersion: CURRENT_SAVE_VERSION,
       unlockedLevel: newUnlockedLevel,
@@ -331,6 +368,7 @@ export class StorageManager {
       completedLevels: newCompleted,
       currentLevel: partial.currentLevel ?? (partial.unlockedLevel ?? current.currentLevel),
       bestMoves: { ...current.bestMoves, ...(partial.bestMoves ?? {}) },
+      unlockedHints: mergedHints,
       achievements: Array.from(new Set([...current.achievements, ...(partial.achievements ?? [])])),
       settings: mergedSettings,
       muted: mergedSettings.muted,
@@ -418,6 +456,44 @@ export class StorageManager {
     if (currentLevel >= 1 && currentLevel <= 20) {
       this.saveProgress({ currentLevel });
     }
+  }
+
+  public getUnlockedHintsForLevel(levelId: number): number[] {
+    if (!Number.isInteger(levelId) || levelId < 1 || levelId > 20) {
+      return [];
+    }
+    const progress = this.getProgress();
+    return [...(progress.unlockedHints[levelId] ?? [])];
+  }
+
+  public isHintUnlocked(levelId: number, hintTier: 1 | 2 | 3): boolean {
+    return this.getUnlockedHintsForLevel(levelId).includes(hintTier);
+  }
+
+  /**
+   * Persists a newly unlocked hint tier for a specific level without modifying
+   * level completion state or other levels' hints.
+   */
+  public unlockLevelHint(
+    levelId: number,
+    hintTier: 1 | 2 | 3
+  ): { progress: GameProgress; newlyUnlocked: boolean } {
+    const current = this.getProgress();
+    if (!Number.isInteger(levelId) || levelId < 1 || levelId > 20) {
+      return { progress: current, newlyUnlocked: false };
+    }
+    const existing = current.unlockedHints[levelId] ?? [];
+    if (existing.includes(hintTier)) {
+      return { progress: current, newlyUnlocked: false };
+    }
+    const updatedTiers = Array.from(new Set([...existing, hintTier])).sort((a, b) => a - b);
+    const updated = this.saveProgress({
+      unlockedHints: {
+        ...current.unlockedHints,
+        [levelId]: updatedTiers,
+      },
+    });
+    return { progress: updated, newlyUnlocked: true };
   }
 
   public startNewGame(userConfirmed: boolean): boolean {
