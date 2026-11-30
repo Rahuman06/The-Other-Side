@@ -19,6 +19,7 @@ export class SoundEffects {
   private lastStepTime: number = 0;
   private activeVoices: number = 0;
   private readonly MAX_CONCURRENT_VOICES: number = 6;
+  private noiseBuffers: WeakMap<AudioContext, AudioBuffer> = new WeakMap();
   private cinematicNodes: Array<{ osc: OscillatorNode; gain: GainNode }> = [];
 
   constructor(initialMuted: boolean = false) {
@@ -75,16 +76,43 @@ export class SoundEffects {
     return { ctx, bus };
   }
 
+  private getWhiteNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    const cached = this.noiseBuffers.get(ctx);
+    if (cached) return cached;
+
+    const bufSize = Math.floor(ctx.sampleRate * 0.45);
+    const buffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * 0.25;
+    }
+    this.noiseBuffers.set(ctx, buffer);
+    return buffer;
+  }
+
   private trackVoice(osc: AudioScheduledSourceNode, durationSec: number): void {
     this.activeVoices++;
-    osc.onended = () => {
+    let released = false;
+    let fallbackTimer: number | null = null;
+
+    const release = () => {
+      if (released) return;
+      released = true;
+      if (fallbackTimer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
       this.activeVoices = Math.max(0, this.activeVoices - 1);
     };
+
+    osc.onended = release;
     if (typeof window !== 'undefined') {
-      window.setTimeout(() => {
-        this.activeVoices = Math.max(0, this.activeVoices - 1);
-      }, (durationSec + 0.05) * 1000);
+      fallbackTimer = window.setTimeout(release, (durationSec + 0.08) * 1000);
     }
+  }
+
+  public getActiveVoiceCount(): number {
+    return this.activeVoices;
   }
 
   // =========================================================================
@@ -216,6 +244,7 @@ export class SoundEffects {
 
       osc1.connect(gain1);
       gain1.connect(bus);
+      this.trackVoice(osc1, 0.08);
       osc1.start(now);
       osc1.stop(now + 0.06);
 
@@ -446,19 +475,13 @@ export class SoundEffects {
 
       subOsc.connect(subGain);
       subGain.connect(bus);
+      this.trackVoice(subOsc, 0.55);
       subOsc.start(now);
       subOsc.stop(now + 0.55);
 
-      // 2. White noise shrapnel blast through low-pass sweep
-      const bufSize = Math.floor(ctx.sampleRate * 0.45);
-      const buffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < bufSize; i++) {
-        data[i] = (Math.random() * 2 - 1) * 0.25;
-      }
-
+      // 2. White noise shrapnel blast through low-pass sweep (cached noise buffer)
       const noise = ctx.createBufferSource();
-      noise.buffer = buffer;
+      noise.buffer = this.getWhiteNoiseBuffer(ctx);
 
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';

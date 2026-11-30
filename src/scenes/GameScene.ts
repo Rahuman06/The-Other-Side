@@ -27,6 +27,7 @@ import { PuzzleObjectRenderer } from '../rendering/PuzzleObjectRenderer';
 import { KeyboardNavManager } from '../ui/KeyboardNavManager';
 import { MobileControlsOverlay } from '../ui/MobileControlsOverlay';
 import { BackdropRenderer } from '../rendering/BackdropRenderer';
+import { PerformanceMonitor } from '../core/PerformanceMonitor';
 
 export class GameScene extends Phaser.Scene {
   private levelId: number = 1;
@@ -60,7 +61,12 @@ export class GameScene extends Phaser.Scene {
   private vfxManager!: VisualEffectsManager;
   private puzzleRenderer!: PuzzleObjectRenderer;
   private staticGridGraphics!: Phaser.GameObjects.Graphics;
+  private staticGridRT: Phaser.GameObjects.RenderTexture | null = null;
+  private statePuzzleGraphics!: Phaser.GameObjects.Graphics;
+  private statePuzzleRT: Phaser.GameObjects.RenderTexture | null = null;
   private dynamicPuzzleGraphics!: Phaser.GameObjects.Graphics;
+  private isPuzzleDirty: boolean = true;
+  private cachedRealCoordFn = (pos: GridPoint, isReal: boolean) => this.getScreenCoordinates(pos, isReal);
   private bombLabels: Map<string, Phaser.GameObjects.Text> = new Map();
   private exitLabels: Map<string, Phaser.GameObjects.Text> = new Map();
 
@@ -107,6 +113,7 @@ export class GameScene extends Phaser.Scene {
   public create(): void {
     pokiBridge.gameplayStart();
     BackdropRenderer.setMode('game');
+    PerformanceMonitor.getInstance().resetWindow();
 
     const chapter = this.getChapterName(this.levelId);
     AudioManager.getInstance().playGameMusic(chapter);
@@ -131,12 +138,24 @@ export class GameScene extends Phaser.Scene {
     this.puzzleRenderer = new PuzzleObjectRenderer(this.vfxManager, this.cellSize);
     this.characterAnimator = new CharacterAnimator(this, this.cellSize, isReduced);
 
-    // 5. Render Static Grids (Floors, Walls, Exits, Static Hazards)
-    this.staticGridGraphics = this.add.graphics().setDepth(2);
+    // 5. Render Static Grids (baked once into GPU RenderTexture to avoid per-frame tessellation)
+    if (typeof this.add.renderTexture === 'function') {
+      this.staticGridRT = this.add.renderTexture(0, 0, width, height).setOrigin(0, 0).setDepth(2);
+      this.staticGridGraphics = this.make.graphics({ x: 0, y: 0 }, false);
+    } else {
+      this.staticGridGraphics = this.add.graphics().setDepth(2);
+    }
     this.renderStaticGrids();
 
-    // 6. Dynamic Puzzle Graphics Layer
+    // 6. State & Dynamic Animated Puzzle Graphics Layers
+    if (typeof this.add.renderTexture === 'function') {
+      this.statePuzzleRT = this.add.renderTexture(0, 0, width, height).setOrigin(0, 0).setDepth(14);
+      this.statePuzzleGraphics = this.make.graphics({ x: 0, y: 0 }, false);
+    } else {
+      this.statePuzzleGraphics = this.add.graphics().setDepth(14);
+    }
     this.dynamicPuzzleGraphics = this.add.graphics().setDepth(15);
+    this.isPuzzleDirty = true;
 
     // 7. Initialize Characters Procedural Stickmen
     this.createCharacters();
@@ -195,6 +214,7 @@ export class GameScene extends Phaser.Scene {
         this.session.turnEngine.resume();
       }
       if (!this.isAnyModalOpen()) {
+        PerformanceMonitor.getInstance().resetWindow();
         this.header.setHeaderInteractive(true);
         this.inputController.setEnabled(true);
         if (this.session.turnEngine.state === 'PLAYING') {
@@ -281,6 +301,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   public update(time: number, delta: number): void {
+    if (this.session?.turnEngine.state === 'PLAYING' && !this.isAnyModalOpen()) {
+      PerformanceMonitor.getInstance().recordFrame(delta);
+    }
     if (this.vfxManager) {
       this.vfxManager.update(time, delta);
     }
@@ -288,12 +311,25 @@ export class GameScene extends Phaser.Scene {
       this.characterAnimator.update(time, delta);
     }
     if (this.puzzleRenderer && this.dynamicPuzzleGraphics && this.session) {
-      this.puzzleRenderer.renderDynamicElements(
+      if (this.isPuzzleDirty && this.statePuzzleGraphics) {
+        this.puzzleRenderer.renderStateElements(
+          this.statePuzzleGraphics,
+          this.session,
+          this.cachedRealCoordFn,
+          this.bombLabels,
+          this.exitLabels
+        );
+        if (this.statePuzzleRT) {
+          this.statePuzzleRT.clear();
+          this.statePuzzleRT.draw(this.statePuzzleGraphics, 0, 0);
+          this.statePuzzleGraphics.clear();
+        }
+        this.isPuzzleDirty = false;
+      }
+      this.puzzleRenderer.renderAnimatedElements(
         this.dynamicPuzzleGraphics,
         this.session,
-        (pos, isReal) => this.getScreenCoordinates(pos, isReal),
-        this.bombLabels,
-        this.exitLabels
+        this.cachedRealCoordFn
       );
     }
   }
@@ -393,7 +429,10 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+    this.staticGridRT?.resize(width, height);
+    this.statePuzzleRT?.resize(width, height);
     this.renderStaticGrids();
+    this.isPuzzleDirty = true;
 
     if (this.header) {
       this.header.destroy();
@@ -434,7 +473,11 @@ export class GameScene extends Phaser.Scene {
 
   private renderStaticGrids(): void {
     if (!this.staticGridGraphics) {
-      this.staticGridGraphics = this.add.graphics().setDepth(2);
+      if (this.staticGridRT) {
+        this.staticGridGraphics = this.make.graphics({ x: 0, y: 0 }, false);
+      } else {
+        this.staticGridGraphics = this.add.graphics().setDepth(2);
+      }
     }
     const g = this.staticGridGraphics;
     g.clear();
@@ -526,6 +569,12 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
+
+    if (this.staticGridRT) {
+      this.staticGridRT.clear();
+      this.staticGridRT.draw(g, 0, 0);
+      g.clear();
+    }
   }
 
   private handleSurpriseTriggered(ev: SurpriseEventConfig): void {
@@ -550,6 +599,7 @@ export class GameScene extends Phaser.Scene {
 
     // Refresh static grid graphics in case walls appeared/disappeared
     this.renderStaticGrids();
+    this.isPuzzleDirty = true;
   }
 
   private handleWorldInversion(world: 'real' | 'shadow' | 'both', _isInverted: boolean): void {
@@ -573,6 +623,7 @@ export class GameScene extends Phaser.Scene {
     this.characterAnimator.setPosition(false, sCoords.x, sCoords.y);
 
     this.renderStaticGrids();
+    this.isPuzzleDirty = true;
   }
 
   private createCharacters(): void {
@@ -670,6 +721,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onMoveCommitted(result: MovementTransactionResult): void {
+    this.isPuzzleDirty = true;
     this.movesCount++;
     this.header.updateMoves(this.movesCount);
 
@@ -839,6 +891,7 @@ export class GameScene extends Phaser.Scene {
       this.characterAnimator.setExitState(false, true);
     }
     this.renderStaticGrids();
+    this.isPuzzleDirty = true;
   }
 
   private onLevelComplete(): void {
@@ -1108,6 +1161,7 @@ export class GameScene extends Phaser.Scene {
       if (!this.scene?.isActive('GameScene')) return;
 
       this.session.turnEngine.resume();
+      PerformanceMonitor.getInstance().resetWindow();
       this.header.setHeaderInteractive(true);
       this.inputController.setEnabled(true);
       MobileControlsOverlay.getInstance().setVisible(isMobile);
@@ -1148,6 +1202,13 @@ export class GameScene extends Phaser.Scene {
       label.destroy();
     }
     this.exitLabels.clear();
+    this.puzzleRenderer?.resetCache();
+    this.staticGridRT?.destroy();
+    this.staticGridRT = null;
+    this.statePuzzleRT?.destroy();
+    this.statePuzzleRT = null;
+    this.staticGridGraphics?.destroy();
+    this.statePuzzleGraphics?.destroy();
     this.vfxManager?.destroy();
     this.characterAnimator?.destroy();
     this.tweens.killAll();

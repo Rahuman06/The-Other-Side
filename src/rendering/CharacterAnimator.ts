@@ -50,9 +50,18 @@ export class CharacterAnimator {
   public shadowOffsetX: number = 0;
   public shadowOffsetY: number = 0;
 
+  // Geometry redraw dirty caches (skip per-frame re-tessellation when idle)
+  private lastRealWalkPhase: number = -1;
+  private lastShadowWalkPhase: number = -1;
+  private lastRealFacing: MoveDirection | null = null;
+  private lastShadowFacing: MoveDirection | null = null;
+  private lastRealCellSize: number = -1;
+  private lastShadowCellSize: number = -1;
+
   // Death disintegration shards pool
   private shards: CharacterShard[] = [];
   private shardGraphics: Phaser.GameObjects.Graphics;
+  private hadActiveShards: boolean = false;
 
   constructor(scene: Phaser.Scene, cellSize: number, isReducedMotion: boolean = false) {
     this.scene = scene;
@@ -76,7 +85,11 @@ export class CharacterAnimator {
   }
 
   public setCellSize(cellSize: number): void {
-    this.cellSize = cellSize;
+    if (this.cellSize !== cellSize) {
+      this.cellSize = cellSize;
+      this.lastRealCellSize = -1;
+      this.lastShadowCellSize = -1;
+    }
   }
 
   public setReducedMotion(reduced: boolean): void {
@@ -107,7 +120,7 @@ export class CharacterAnimator {
   public update(_time: number, delta: number): void {
     this.idleTime += delta * 0.003;
 
-    // 1. Idle breathing float
+    // 1. Idle breathing float via zero-cost GPU transform
     const floatAmount = this.isReducedMotion ? 0 : Math.sin(this.idleTime * 2.5) * 1.5;
 
     this.realGraphics.y = floatAmount + this.realOffsetY;
@@ -119,20 +132,30 @@ export class CharacterAnimator {
     this.realGraphics.setScale(this.realScaleX, this.realScaleY);
     this.shadowGraphics.setScale(this.shadowScaleX, this.shadowScaleY);
 
-    // Redraw stickmen with current walk cycle phase
-    this.renderStickman(
-      this.realGraphics,
-      true,
-      this.realIsWalking ? this.realWalkPhase : 0,
-      this.realFacing
-    );
+    // Only re-tessellate stickman vector geometry when stride phase, facing, or cellSize changes
+    const targetRealPhase = this.realIsWalking ? this.realWalkPhase : 0;
+    if (
+      targetRealPhase !== this.lastRealWalkPhase ||
+      this.realFacing !== this.lastRealFacing ||
+      this.cellSize !== this.lastRealCellSize
+    ) {
+      this.renderStickman(this.realGraphics, true, targetRealPhase, this.realFacing);
+      this.lastRealWalkPhase = targetRealPhase;
+      this.lastRealFacing = this.realFacing;
+      this.lastRealCellSize = this.cellSize;
+    }
 
-    this.renderStickman(
-      this.shadowGraphics,
-      false,
-      this.shadowIsWalking ? this.shadowWalkPhase : 0,
-      this.shadowFacing
-    );
+    const targetShadowPhase = this.shadowIsWalking ? this.shadowWalkPhase : 0;
+    if (
+      targetShadowPhase !== this.lastShadowWalkPhase ||
+      this.shadowFacing !== this.lastShadowFacing ||
+      this.cellSize !== this.lastShadowCellSize
+    ) {
+      this.renderStickman(this.shadowGraphics, false, targetShadowPhase, this.shadowFacing);
+      this.lastShadowWalkPhase = targetShadowPhase;
+      this.lastShadowFacing = this.shadowFacing;
+      this.lastShadowCellSize = this.cellSize;
+    }
 
     // 2. Update disintegration shards
     this.updateShards(delta);
@@ -603,8 +626,15 @@ export class CharacterAnimator {
   }
 
   private updateShards(delta: number): void {
-    if (this.shards.length === 0) return;
+    if (this.shards.length === 0) {
+      if (this.hadActiveShards) {
+        this.shardGraphics.clear();
+        this.hadActiveShards = false;
+      }
+      return;
+    }
 
+    this.hadActiveShards = true;
     const dt = delta * 0.001;
     this.shardGraphics.clear();
 
@@ -616,7 +646,8 @@ export class CharacterAnimator {
       s.alpha -= dt * 1.8;
 
       if (s.alpha <= 0) {
-        this.shards.splice(i, 1);
+        this.shards[i] = this.shards[this.shards.length - 1];
+        this.shards.pop();
         continue;
       }
 

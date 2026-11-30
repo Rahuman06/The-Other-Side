@@ -11,6 +11,7 @@ import { SettingsModal } from '../ui/SettingsModal';
 import { KeyboardNavManager, FocusableItem } from '../ui/KeyboardNavManager';
 import { MobileControlsOverlay } from '../ui/MobileControlsOverlay';
 import { BackdropRenderer } from './BackdropRenderer';
+import { PerformanceMonitor } from '../core/PerformanceMonitor';
 
 export class MenuScene extends Phaser.Scene {
   private levelManager!: LevelManager;
@@ -93,11 +94,12 @@ export class MenuScene extends Phaser.Scene {
     }
 
     // Dynamic Ambient Mirroring Graphics (depth 1)
+    // Skip duplicate Phaser ambient particles when BackdropRenderer (#backdrop-canvas) is active
     this.ambientGraphics = this.add.graphics().setDepth(1);
     this.ambientParticles = [];
     const isReduced = this.storage.getProgress().reducedMotion;
     BackdropRenderer.setReducedMotion(isReduced);
-    const particleCount = isReduced ? 0 : 28;
+    const particleCount = isReduced || hasBackdrop ? 0 : 28;
     for (let i = 0; i < particleCount; i++) {
       this.ambientParticles.push({
         xOffset: Math.random() * (halfW - 50) + 25,
@@ -107,6 +109,10 @@ export class MenuScene extends Phaser.Scene {
         radius: Math.random() * 2.5 + 1.2,
         baseAlpha: Math.random() * 0.35 + 0.15,
       });
+    }
+    if (isReduced) {
+      this.ambientGraphics.lineStyle(1, 0x333333, 0.7);
+      this.ambientGraphics.lineBetween(halfW, 0, halfW, height);
     }
 
     // 2. Initialize View Containers & Hit Zone Registries
@@ -972,7 +978,9 @@ export class MenuScene extends Phaser.Scene {
   }
 
   public update(time: number, delta: number): void {
+    PerformanceMonitor.getInstance().recordFrame(delta);
     if (!this.ambientGraphics) return;
+    if (this.storage.getProgress().reducedMotion) return;
 
     const dt = Math.min(delta / 1000, 0.1);
     const { width, height } = this.scale;
@@ -994,6 +1002,8 @@ export class MenuScene extends Phaser.Scene {
     this.ambientGraphics.fillCircle(halfW, pulseY, 3);
     this.ambientGraphics.fillStyle(0xffffff, 1.0);
     this.ambientGraphics.fillCircle(halfW, pulseY, 1.5);
+
+    if (this.ambientParticles.length === 0) return;
 
     // 3. Ambient atmospheric particles
     for (const p of this.ambientParticles) {

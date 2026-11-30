@@ -24,6 +24,8 @@
  *  - Instantaneous synchronous modal dimming (matching Phaser's 0.75 alpha dark overlay).
  */
 
+import { PerformanceMonitor } from '../core/PerformanceMonitor';
+
 export type BackdropMode = 'menu' | 'game';
 
 export interface DualWorldThemeState {
@@ -119,7 +121,19 @@ export class BackdropRenderer {
   private isUserReducedMotion: boolean = false;
   private isTabVisible: boolean = true;
   private lastTime: number = 0;
+  private lastRenderTime: number = 0;
   private dpr: number = 1;
+
+  // Cached DOM & static gradient objects (avoid per-frame reflow/allocations)
+  private cachedPhaserCanvas: HTMLCanvasElement | null = null;
+  private cachedVpRect = { x: 0, y: 0, w: 1280, h: 720, hasSurround: false };
+  private vpDirty: boolean = true;
+  private resizeObserver: ResizeObserver | null = null;
+  private lastFastPathKey: string = '';
+  private cachedEdgeWashKey: string = '';
+  private cachedEdgeWashGrad: CanvasGradient | null = null;
+  private cachedAuraKey: string = '';
+  private cachedAuraGrad: CanvasGradient | null = null;
 
   // Layer 2: Light Rays
   private lightRays: LightRay[] = [];
@@ -147,7 +161,12 @@ export class BackdropRenderer {
 
   public static setMode(mode: BackdropMode): void {
     const instance = BackdropRenderer.getInstance();
-    instance.mode = mode;
+    if (instance.mode !== mode) {
+      instance.mode = mode;
+      instance.vpDirty = true;
+      instance.lastFastPathKey = '';
+      instance.lastRenderTime = 0;
+    }
   }
 
   public static getMode(): BackdropMode {
@@ -157,7 +176,10 @@ export class BackdropRenderer {
 
   public static setDimmed(dimmed: boolean): void {
     const instance = BackdropRenderer.getInstance();
-    instance.isDimmed = dimmed;
+    if (instance.isDimmed !== dimmed) {
+      instance.isDimmed = dimmed;
+      instance.lastRenderTime = 0;
+    }
   }
 
   public static setReducedMotion(reduced: boolean): void {
@@ -210,6 +232,8 @@ export class BackdropRenderer {
       this.isTabVisible = !document.hidden;
       if (this.isTabVisible) {
         this.lastTime = performance.now();
+        this.lastRenderTime = 0;
+        this.vpDirty = true;
       }
     });
 
@@ -221,9 +245,20 @@ export class BackdropRenderer {
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', () => this.handleResize(), { passive: true });
     }
+    if (typeof ResizeObserver !== 'undefined') {
+      const container = document.getElementById('game-container');
+      if (container) {
+        this.resizeObserver = new ResizeObserver(() => {
+          this.vpDirty = true;
+          this.lastFastPathKey = '';
+        });
+        this.resizeObserver.observe(container);
+      }
+    }
 
     this.isRunning = true;
     this.lastTime = performance.now();
+    this.lastRenderTime = 0;
     this.loop = this.loop.bind(this);
     this.animFrameId = requestAnimationFrame(this.loop);
   }
@@ -238,6 +273,11 @@ export class BackdropRenderer {
     this.canvas.height = Math.floor(h * this.dpr);
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
+
+    this.vpDirty = true;
+    this.lastFastPathKey = '';
+    this.cachedEdgeWashKey = '';
+    this.cachedAuraKey = '';
   }
 
   private getGameViewportRect(canvasW: number, canvasH: number): {
@@ -247,14 +287,32 @@ export class BackdropRenderer {
     h: number;
     hasSurround: boolean;
   } {
-    const fallback = { x: 0, y: 0, w: canvasW, h: canvasH, hasSurround: false };
-    if (typeof document === 'undefined') return fallback;
+    if (!this.vpDirty && this.cachedPhaserCanvas && this.cachedPhaserCanvas.isConnected) {
+      return this.cachedVpRect;
+    }
+    if (typeof document === 'undefined') {
+      this.cachedVpRect = { x: 0, y: 0, w: canvasW, h: canvasH, hasSurround: false };
+      this.vpDirty = false;
+      return this.cachedVpRect;
+    }
 
-    const phaserCanvas = document.querySelector('#game-container canvas') as HTMLCanvasElement | null;
-    if (!phaserCanvas) return fallback;
+    if (!this.cachedPhaserCanvas || !this.cachedPhaserCanvas.isConnected) {
+      this.cachedPhaserCanvas = document.querySelector('#game-container canvas') as HTMLCanvasElement | null;
+      if (this.cachedPhaserCanvas && this.resizeObserver) {
+        this.resizeObserver.observe(this.cachedPhaserCanvas);
+      }
+    }
+    if (!this.cachedPhaserCanvas) {
+      this.cachedVpRect = { x: 0, y: 0, w: canvasW, h: canvasH, hasSurround: false };
+      // Keep vpDirty true until Phaser canvas mounts
+      return this.cachedVpRect;
+    }
 
-    const rect = phaserCanvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return fallback;
+    const rect = this.cachedPhaserCanvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      this.cachedVpRect = { x: 0, y: 0, w: canvasW, h: canvasH, hasSurround: false };
+      return this.cachedVpRect;
+    }
 
     const x = Math.round(rect.left * this.dpr);
     const y = Math.round(rect.top * this.dpr);
@@ -262,7 +320,9 @@ export class BackdropRenderer {
     const h = Math.round(rect.height * this.dpr);
     const hasSurround = x >= 2 || y >= 2 || canvasW - (x + w) >= 2 || canvasH - (y + h) >= 2;
 
-    return { x, y, w, h, hasSurround };
+    this.cachedVpRect = { x, y, w, h, hasSurround };
+    this.vpDirty = false;
+    return this.cachedVpRect;
   }
 
   /**
@@ -392,14 +452,24 @@ export class BackdropRenderer {
       return;
     }
 
+    const profile = PerformanceMonitor.getInstance().getProfile();
+    const minFrameMs =
+      this.mode === 'game' ? Math.max(33, profile.backdropMinFrameMs) : profile.backdropMinFrameMs;
+
+    if (this.lastRenderTime > 0 && now - this.lastRenderTime < minFrameMs) {
+      this.animFrameId = requestAnimationFrame(this.loop);
+      return;
+    }
+
     const dt = Math.min(now - this.lastTime, 100);
     this.lastTime = now;
+    this.lastRenderTime = now;
 
-    this.render(now, dt);
+    this.render(now, dt, profile.backdropParticleScale);
     this.animFrameId = requestAnimationFrame(this.loop);
   }
 
-  private render(now: number, dt: number): void {
+  private render(now: number, dt: number, particleScale: number = 1.0): void {
     const ctx = this.ctx;
     const canvas = this.canvas;
     if (!ctx || !canvas) return;
@@ -419,10 +489,16 @@ export class BackdropRenderer {
     // Fast path: full-bleed exact 16:9 gameplay screen with zero surrounding area
     if (isGame && !vp.hasSurround) {
       const leftVal = Math.round(255 * leftBrightness * dimFactor);
+      const rightVal = Math.round(16 * rightBrightness * dimFactor);
+      const key = `${w}:${h}:${leftVal}:${rightVal}:${dividerAlpha.toFixed(2)}:${dimFactor}`;
+      if (this.lastFastPathKey === key) {
+        return;
+      }
+      this.lastFastPathKey = key;
+
       ctx.fillStyle = `rgb(${leftVal}, ${leftVal}, ${leftVal})`;
       ctx.fillRect(0, 0, halfW, h);
 
-      const rightVal = Math.round(16 * rightBrightness * dimFactor);
       ctx.fillStyle = `rgb(${rightVal}, ${rightVal}, ${rightVal})`;
       ctx.fillRect(halfW, 0, w - halfW, h);
 
@@ -437,6 +513,7 @@ export class BackdropRenderer {
       return;
     }
 
+    this.lastFastPathKey = '';
     const animateAtmosphere = !reduced;
 
     // =========================================================================
@@ -482,12 +559,17 @@ export class BackdropRenderer {
       ctx.fillStyle = realGrad;
       ctx.fillRect(0, 0, halfW, h);
 
-      // Soft ambient edge wash from outer left boundary
-      const edgeWash = ctx.createLinearGradient(0, 0, halfW, 0);
-      edgeWash.addColorStop(0, `rgba(203, 213, 225, ${(0.28 * activeAlpha).toFixed(3)})`);
-      edgeWash.addColorStop(0.65, `rgba(241, 245, 249, ${(0.08 * activeAlpha).toFixed(3)})`);
-      edgeWash.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = edgeWash;
+      // Soft ambient edge wash from outer left boundary (cached gradient)
+      const edgeKey = `${halfW}:${activeAlpha.toFixed(3)}`;
+      if (this.cachedEdgeWashKey !== edgeKey || !this.cachedEdgeWashGrad) {
+        const edgeWash = ctx.createLinearGradient(0, 0, halfW, 0);
+        edgeWash.addColorStop(0, `rgba(203, 213, 225, ${(0.28 * activeAlpha).toFixed(3)})`);
+        edgeWash.addColorStop(0.65, `rgba(241, 245, 249, ${(0.08 * activeAlpha).toFixed(3)})`);
+        edgeWash.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        this.cachedEdgeWashGrad = edgeWash;
+        this.cachedEdgeWashKey = edgeKey;
+      }
+      ctx.fillStyle = this.cachedEdgeWashGrad;
       ctx.fillRect(0, 0, halfW, h);
     }
 
@@ -610,7 +692,8 @@ export class BackdropRenderer {
     // =========================================================================
 
     if (animateAtmosphere) {
-      for (let i = 0; i < this.particles.length; i++) {
+      const particleLimit = Math.max(8, Math.round(this.particles.length * particleScale));
+      for (let i = 0; i < particleLimit; i++) {
         const p = this.particles[i];
 
         p.y += p.vy * (dt / 16.6);
@@ -656,14 +739,14 @@ export class BackdropRenderer {
           const a = p.alpha * leftBrightness * activeAlpha;
           if (p.colorType === 'orb') {
             const r = p.baseRadius * this.dpr * (1.0 + 0.25 * Math.sin(now * 0.002 + p.phase));
-            const orbGrad = ctx.createRadialGradient(px, py, 1, px, py, r);
-            orbGrad.addColorStop(0, `rgba(148, 163, 184, ${(a * 0.65).toFixed(3)})`);
-            orbGrad.addColorStop(0.6, `rgba(203, 213, 225, ${(a * 0.35).toFixed(3)})`);
-            orbGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-
-            ctx.fillStyle = orbGrad;
+            ctx.fillStyle = `rgba(203, 213, 225, ${(a * 0.35).toFixed(3)})`;
             ctx.beginPath();
             ctx.arc(px, py, r, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = `rgba(148, 163, 184, ${(a * 0.65).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(px, py, r * 0.52, 0, Math.PI * 2);
             ctx.fill();
           } else {
             ctx.fillStyle = `rgba(100, 116, 139, ${(a * 0.85).toFixed(3)})`;
@@ -705,7 +788,8 @@ export class BackdropRenderer {
 
       // Faint vertical glowing Shadow trails in surrounding right field
       if (rightBrightness > 0.15) {
-        for (let i = 0; i < this.shadowTrails.length; i++) {
+        const trailCount = Math.max(2, Math.round(this.shadowTrails.length * particleScale));
+        for (let i = 0; i < trailCount; i++) {
           const st = this.shadowTrails[i];
           st.y += st.vy * (dt / 16.6);
           if (st.y < -0.1) st.y = 1.1;
@@ -802,12 +886,17 @@ export class BackdropRenderer {
         ctx.lineTo(halfW, h);
         ctx.stroke();
 
-        const auraGrad = ctx.createLinearGradient(halfW - 14 * this.dpr, 0, halfW + 14 * this.dpr, 0);
-        auraGrad.addColorStop(0, 'rgba(0, 229, 255, 0)');
-        auraGrad.addColorStop(0.5, `rgba(0, 229, 255, ${(0.07 * activeAlpha).toFixed(3)})`);
-        auraGrad.addColorStop(1, 'rgba(0, 229, 255, 0)');
+        const auraKey = `${halfW}:${this.dpr}:${activeAlpha.toFixed(3)}`;
+        if (this.cachedAuraKey !== auraKey || !this.cachedAuraGrad) {
+          const auraGrad = ctx.createLinearGradient(halfW - 14 * this.dpr, 0, halfW + 14 * this.dpr, 0);
+          auraGrad.addColorStop(0, 'rgba(0, 229, 255, 0)');
+          auraGrad.addColorStop(0.5, `rgba(0, 229, 255, ${(0.07 * activeAlpha).toFixed(3)})`);
+          auraGrad.addColorStop(1, 'rgba(0, 229, 255, 0)');
+          this.cachedAuraGrad = auraGrad;
+          this.cachedAuraKey = auraKey;
+        }
 
-        ctx.fillStyle = auraGrad;
+        ctx.fillStyle = this.cachedAuraGrad;
         ctx.fillRect(halfW - 14 * this.dpr, 0, 28 * this.dpr, h);
 
         for (let i = 0; i < this.thresholdNodes.length; i++) {

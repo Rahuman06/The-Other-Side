@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { PALETTE } from '../core/constants';
+import { PerformanceMonitor } from '../core/PerformanceMonitor';
 
 export interface ParticleEffect {
   x: number;
@@ -63,6 +64,9 @@ export class VisualEffectsManager {
   private particles: ParticleEffect[] = [];
   private shockwaves: ShockwaveEffect[] = [];
   private ambientMotes: AmbientMote[] = [];
+  private hadActiveParticles: boolean = false;
+  private hadActiveShockwaves: boolean = false;
+  private hadAmbientMotes: boolean = false;
 
   constructor(scene: Phaser.Scene, isReducedMotion: boolean = false) {
     this.scene = scene;
@@ -123,17 +127,22 @@ export class VisualEffectsManager {
   public update(_time: number, delta: number): void {
     const dt = Math.min(delta, 100) * 0.001; // Clamp delta to avoid huge jumps
     this.totalTime += dt;
+    const profile = PerformanceMonitor.getInstance().getProfile();
 
     // 1. Advance continuous rotation & oscillation cycles
     if (!this.isReducedMotion) {
-      // 480 degrees/sec = ~8.37 rad/sec for aggressive mechanical saw spin
+      // 480 degrees/sec = ~8.37 rad/sec for mechanical saw spin
       this.sawRotationAngle = (this.sawRotationAngle + dt * 8.37) % (Math.PI * 2);
       // Dual counter-rotating portal vortices
       this.portalVortexAngle = (this.portalVortexAngle + dt * 2.8) % (Math.PI * 2);
       this.portalInnerAngle = (this.portalInnerAngle - dt * 4.2) % (Math.PI * 2);
-      // Electric laser micro-jitter (sub-pixel rapid vibration)
-      this.laserJitterX = (Math.random() - 0.5) * 1.2;
-      this.laserJitterY = (Math.random() - 0.5) * 1.2;
+      if (profile.enableLaserJitter) {
+        this.laserJitterX = (Math.random() - 0.5) * 1.2;
+        this.laserJitterY = (Math.random() - 0.5) * 1.2;
+      } else {
+        this.laserJitterX = 0;
+        this.laserJitterY = 0;
+      }
     } else {
       this.sawRotationAngle = (this.sawRotationAngle + dt * 2.0) % (Math.PI * 2);
       this.portalVortexAngle = (this.portalVortexAngle + dt * 1.0) % (Math.PI * 2);
@@ -147,7 +156,7 @@ export class VisualEffectsManager {
     this.magneticPulsePhase = (this.magneticPulsePhase + dt * 4.0) % (Math.PI * 2);
 
     // 2. Update and render ambient motes
-    this.updateAmbientMotes(dt);
+    this.updateAmbientMotes(dt, profile.ambientMotesPerWorld);
 
     // 3. Update and render dynamic particles
     this.updateParticles(dt);
@@ -156,19 +165,31 @@ export class VisualEffectsManager {
     this.updateShockwaves(dt);
   }
 
-  private updateAmbientMotes(dt: number): void {
-    if (this.isReducedMotion) {
-      this.ambientGraphics.clear();
+  private updateAmbientMotes(dt: number, motesPerWorld: number): void {
+    if (this.isReducedMotion || motesPerWorld <= 0) {
+      if (this.hadAmbientMotes) {
+        this.ambientGraphics.clear();
+        this.hadAmbientMotes = false;
+      }
       return;
     }
 
+    this.hadAmbientMotes = true;
     this.ambientGraphics.clear();
 
-    for (const m of this.ambientMotes) {
+    const realLimit = Math.min(24, motesPerWorld);
+    const totalMotes = this.ambientMotes.length;
+    const halfPool = totalMotes >> 1;
+
+    for (let i = 0; i < totalMotes; i++) {
+      // Keep symmetric density across Real (0..halfPool-1) and Shadow (halfPool..total-1)
+      const worldIdx = i < halfPool ? i : i - halfPool;
+      if (worldIdx >= realLimit) continue;
+
+      const m = this.ambientMotes[i];
       m.x += m.vx * dt;
       m.y += m.vy * dt;
 
-      // Wrap around bounds
       if (m.y < m.boundY[0]) {
         m.y = m.boundY[1];
         m.x = m.boundX[0] + Math.random() * (m.boundX[1] - m.boundX[0]);
@@ -176,44 +197,50 @@ export class VisualEffectsManager {
       if (m.x < m.boundX[0]) m.x = m.boundX[1];
       if (m.x > m.boundX[1]) m.x = m.boundX[0];
 
-      // Subtle pulse
       const pulse = Math.sin(this.totalTime * 2 + m.x * 0.1);
       const alpha = Math.max(0.05, m.baseAlpha + pulse * 0.05);
 
       const color = m.world === 'real' ? PALETTE.real.walls : PALETTE.shadow.walls;
       this.ambientGraphics.fillStyle(color, alpha);
-      this.ambientGraphics.fillCircle(m.x, m.y, m.size);
+      // Rect micro-motes look identical at 2-4px while avoiding 48 per-frame earcut triangulations
+      this.ambientGraphics.fillRect(m.x - m.size, m.y - m.size, m.size * 2, m.size * 2);
     }
 
-    // Subtle atmospheric fog drift bands
+    // Subtle atmospheric fog drift bands & central threshold energy shimmer
     const { width, height } = this.scene.scale;
     const halfWidth = width / 2;
     const fogDrift = Math.sin(this.totalTime * 0.4) * 20;
 
-    // Real world subtle mist
     this.ambientGraphics.fillStyle(0xdddddd, 0.04);
     this.ambientGraphics.fillRect(20 + fogDrift, height - 120, halfWidth - 60, 40);
 
-    // Shadow world subtle lunar haze
     this.ambientGraphics.fillStyle(0xffffff, 0.025);
     this.ambientGraphics.fillRect(halfWidth + 20 - fogDrift, height - 120, halfWidth - 60, 40);
 
-    // Center divider energy shimmer pulse
     const dividerPulse = (Math.sin(this.totalTime * 3) + 1) * 0.5;
     this.ambientGraphics.lineStyle(1.5, 0x00e5ff, 0.12 + dividerPulse * 0.15);
     this.ambientGraphics.lineBetween(halfWidth, 70, halfWidth, height - 30);
   }
 
   private updateParticles(dt: number): void {
+    if (this.particles.length === 0) {
+      if (this.hadActiveParticles) {
+        this.particleGraphics.clear();
+        this.hadActiveParticles = false;
+      }
+      return;
+    }
+
+    this.hadActiveParticles = true;
     this.particleGraphics.clear();
-    if (this.particles.length === 0) return;
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life += dt;
 
       if (p.life >= p.maxLife) {
-        this.particles.splice(i, 1);
+        this.particles[i] = this.particles[this.particles.length - 1];
+        this.particles.pop();
         continue;
       }
 
@@ -227,17 +254,17 @@ export class VisualEffectsManager {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
 
-      this.particleGraphics.fillStyle(p.color, alpha);
       if (p.shape === 'spark') {
-        // Elongated spark
         const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy) || 1;
         const nx = (p.vx / speed) * p.size * 2;
         const ny = (p.vy / speed) * p.size * 2;
         this.particleGraphics.lineStyle(1.5, p.color, alpha);
         this.particleGraphics.lineBetween(p.x, p.y, p.x - nx, p.y - ny);
       } else if (p.shape === 'circle') {
+        this.particleGraphics.fillStyle(p.color, alpha);
         this.particleGraphics.fillCircle(p.x, p.y, p.size * (1 - lifeRatio * 0.5));
       } else {
+        this.particleGraphics.fillStyle(p.color, alpha);
         const sz = p.size;
         this.particleGraphics.fillRect(p.x - sz / 2, p.y - sz / 2, sz, sz);
       }
@@ -245,15 +272,24 @@ export class VisualEffectsManager {
   }
 
   private updateShockwaves(dt: number): void {
+    if (this.shockwaves.length === 0) {
+      if (this.hadActiveShockwaves) {
+        this.shockwaveGraphics.clear();
+        this.hadActiveShockwaves = false;
+      }
+      return;
+    }
+
+    this.hadActiveShockwaves = true;
     this.shockwaveGraphics.clear();
-    if (this.shockwaves.length === 0) return;
 
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       const sw = this.shockwaves[i];
       sw.elapsed += dt;
 
       if (sw.elapsed >= sw.duration) {
-        this.shockwaves.splice(i, 1);
+        this.shockwaves[i] = this.shockwaves[this.shockwaves.length - 1];
+        this.shockwaves.pop();
         continue;
       }
 
@@ -273,7 +309,11 @@ export class VisualEffectsManager {
    */
   public spawnSparkBurst(x: number, y: number, count: number = 8, color: number = 0x00e5ff): void {
     if (this.isReducedMotion) return;
-    for (let i = 0; i < count; i++) {
+    const profile = PerformanceMonitor.getInstance().getProfile();
+    const scaledCount = Math.max(1, Math.round(count * profile.particleMultiplier));
+    const room = profile.maxActiveParticles - this.particles.length;
+    const toSpawn = Math.min(scaledCount, Math.max(0, room));
+    for (let i = 0; i < toSpawn; i++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = 40 + Math.random() * 80;
       this.particles.push({
@@ -296,7 +336,10 @@ export class VisualEffectsManager {
    * Spawns subtle mechanical friction sparks for spinning saw blades
    */
   public spawnSawSparks(x: number, y: number, isReal: boolean): void {
-    if (this.isReducedMotion || Math.random() > 0.15) return;
+    if (this.isReducedMotion) return;
+    const profile = PerformanceMonitor.getInstance().getProfile();
+    if (!profile.enableAmbientSparks || this.particles.length >= profile.maxActiveParticles) return;
+    if (Math.random() > 0.15 * profile.particleMultiplier) return;
     const angle = Math.random() * Math.PI * 2;
     const speed = 25 + Math.random() * 45;
     const color = isReal ? 0x555555 : 0xcccccc;
@@ -452,7 +495,10 @@ export class VisualEffectsManager {
    * Spawns portal ingestion motes (drawn inward toward event horizon)
    */
   public spawnPortalIngestionMote(x: number, y: number, isReal: boolean, isCorrupted: boolean): void {
-    if (this.isReducedMotion || Math.random() > 0.4) return;
+    if (this.isReducedMotion) return;
+    const profile = PerformanceMonitor.getInstance().getProfile();
+    if (!profile.enableAmbientSparks || this.particles.length >= profile.maxActiveParticles) return;
+    if (Math.random() > 0.4 * profile.particleMultiplier) return;
     const angle = Math.random() * Math.PI * 2;
     const distance = 22 + Math.random() * 10;
     const startX = x + Math.cos(angle) * distance;

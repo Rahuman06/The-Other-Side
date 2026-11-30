@@ -49,6 +49,9 @@ export class PokiIntegration {
 
   private loadingStarted = false;
   private loadingFinished = false;
+  private sdkLoadingStartedSent = false;
+  private sdkLoadingFinishedSent = false;
+  private initPromise: Promise<void> | null = null;
 
   private constructor() {
     this.isDevEnvironment =
@@ -77,6 +80,7 @@ export class PokiIntegration {
       this.enableAdsInDev = Boolean(options.enableAdsInDev);
     }
     if (this.isInitialized) return;
+    if (this.initPromise) return this.initPromise;
 
     if (typeof window === 'undefined' || !window.PokiSDK) {
       console.debug('[PokiIntegration] Running in standalone/fallback mode (PokiSDK script not loaded)');
@@ -85,34 +89,60 @@ export class PokiIntegration {
       return;
     }
 
-    try {
-      if (options.debug !== undefined) {
-        window.PokiSDK.setDebug(options.debug);
+    this.initPromise = (async () => {
+      try {
+        if (options.debug !== undefined) {
+          window.PokiSDK!.setDebug(options.debug);
+        }
+
+        // Guard slow/stalled SDK network init with a bounded timeout so game boot never hangs
+        const sdkTimeoutMs = 1500;
+        let timeoutId: ReturnType<typeof setTimeout> | null = null;
+        const didInit = await Promise.race<boolean>([
+          window.PokiSDK!.init().then(() => true),
+          new Promise<boolean>((resolve) => {
+            timeoutId = setTimeout(() => resolve(false), sdkTimeoutMs);
+          }),
+        ]);
+        if (timeoutId !== null) clearTimeout(timeoutId);
+
+        this.isInitialized = true;
+        this.isAvailable = didInit;
+        if (didInit) {
+          console.debug('[PokiIntegration] Poki SDK v2 successfully initialized');
+          this.syncBufferedLifecycleEvents();
+        } else {
+          console.debug('[PokiIntegration] PokiSDK init timed out; continuing in non-blocking mode');
+        }
+      } catch (err) {
+        // Something went wrong (ad blocker, network issue), but game must load anyway!
+        console.debug('[PokiIntegration] PokiSDK init failed or adblocked; continuing in offline mode:', err);
+        this.isInitialized = true;
+        this.isAvailable = false;
+      } finally {
+        this.initPromise = null;
       }
+    })();
 
-      // Guard slow/stalled SDK network init with a bounded timeout so game boot never hangs
-      const sdkTimeoutMs = 1500;
-      let timeoutId: ReturnType<typeof setTimeout> | null = null;
-      const didInit = await Promise.race<boolean>([
-        window.PokiSDK.init().then(() => true),
-        new Promise<boolean>((resolve) => {
-          timeoutId = setTimeout(() => resolve(false), sdkTimeoutMs);
-        }),
-      ]);
-      if (timeoutId !== null) clearTimeout(timeoutId);
+    return this.initPromise;
+  }
 
-      this.isInitialized = true;
-      this.isAvailable = didInit;
-      if (didInit) {
-        console.debug('[PokiIntegration] Poki SDK v2 successfully initialized');
-      } else {
-        console.debug('[PokiIntegration] PokiSDK init timed out; continuing in non-blocking mode');
+  private syncBufferedLifecycleEvents(): void {
+    if (!this.isAvailable || !window.PokiSDK) return;
+    try {
+      if (this.loadingStarted && !this.sdkLoadingStartedSent) {
+        this.sdkLoadingStartedSent = true;
+        window.PokiSDK.gameLoadingStart();
+      }
+      if (this.loadingFinished && !this.sdkLoadingFinishedSent) {
+        this.sdkLoadingFinishedSent = true;
+        window.PokiSDK.gameLoadingFinished();
+      }
+      if (this.isGameplayActive) {
+        window.PokiSDK.gameplayStart();
       }
     } catch (err) {
-      // Something went wrong (ad blocker, network issue), but game must load anyway!
-      console.debug('[PokiIntegration] PokiSDK init failed or adblocked; continuing in offline mode:', err);
-      this.isInitialized = true;
-      this.isAvailable = false;
+      console.debug('[PokiIntegration] lifecycle sync error:', err);
     }
   }
 
@@ -120,7 +150,8 @@ export class PokiIntegration {
     if (this.loadingStarted) return;
     this.loadingStarted = true;
 
-    if (this.isAvailable && window.PokiSDK) {
+    if (this.isAvailable && window.PokiSDK && !this.sdkLoadingStartedSent) {
+      this.sdkLoadingStartedSent = true;
       try {
         window.PokiSDK.gameLoadingStart();
       } catch (err) {
@@ -133,7 +164,8 @@ export class PokiIntegration {
     if (this.loadingFinished) return;
     this.loadingFinished = true;
 
-    if (this.isAvailable && window.PokiSDK) {
+    if (this.isAvailable && window.PokiSDK && !this.sdkLoadingFinishedSent) {
+      this.sdkLoadingFinishedSent = true;
       try {
         window.PokiSDK.gameLoadingFinished();
       } catch (err) {

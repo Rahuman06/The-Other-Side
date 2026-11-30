@@ -305,11 +305,19 @@ export class AtmosphericMusic {
       this.synthesizePianoNote(ctx, noteFreq);
 
       const nextInterval = 2400 + Math.random() * 1800;
-      const t = window.setTimeout(playNextPianoNote, nextInterval);
+      const t = window.setTimeout(() => {
+        const idx = this.timerIds.indexOf(t);
+        if (idx !== -1) this.timerIds.splice(idx, 1);
+        playNextPianoNote();
+      }, nextInterval);
       this.timerIds.push(t);
     };
 
-    const firstTimer = window.setTimeout(playNextPianoNote, 800);
+    const firstTimer = window.setTimeout(() => {
+      const idx = this.timerIds.indexOf(firstTimer);
+      if (idx !== -1) this.timerIds.splice(idx, 1);
+      playNextPianoNote();
+    }, 800);
     this.timerIds.push(firstTimer);
   }
 
@@ -366,7 +374,9 @@ export class AtmosphericMusic {
       };
     });
 
-    window.setTimeout(() => {
+    const cleanupTimer = window.setTimeout(() => {
+      const idx = this.timerIds.indexOf(cleanupTimer);
+      if (idx !== -1) this.timerIds.splice(idx, 1);
       try {
         pianoFilter.disconnect();
         this.activeNodes.delete(pianoFilter);
@@ -374,6 +384,7 @@ export class AtmosphericMusic {
         // Disconnected
       }
     }, 3500);
+    this.timerIds.push(cleanupTimer);
   }
 
   // =========================================================================
@@ -612,6 +623,10 @@ export class AtmosphericMusic {
 
       this.activeNodes.add(osc);
       this.activeNodes.add(gain);
+      osc.onended = () => {
+        this.activeNodes.delete(osc);
+        this.activeNodes.delete(gain);
+      };
     });
   }
 
@@ -650,6 +665,10 @@ export class AtmosphericMusic {
 
         this.activeNodes.add(osc);
         this.activeNodes.add(gain);
+        osc.onended = () => {
+          this.activeNodes.delete(osc);
+          this.activeNodes.delete(gain);
+        };
       });
     });
   }
