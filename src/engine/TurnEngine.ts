@@ -259,9 +259,9 @@ export class TurnEngine {
       this.gameState = 'COMPLETED';
     }
 
-    // Step 10: Commit move results & start visual animation before showing completion modal
-    this.events.onMoveCommitted?.(result);
+    // Step 10: Lock transaction before starting visual animation (supports synchronous Reduced Motion callbacks)
     this.beginAnimation();
+    this.events.onMoveCommitted?.(result);
 
     if (result.bothAtExit) {
       this.events.onLevelComplete?.();

@@ -32,4 +32,16 @@ export class ControlsGuide {
       .setOrigin(1, 0.5);
     this.container.add(shadowControls);
   }
+
+  public setVisible(visible: boolean): void {
+    this.container.setVisible(visible);
+  }
+
+  public isVisible(): boolean {
+    return this.container.visible;
+  }
+
+  public destroy(): void {
+    this.container.destroy(true);
+  }
 }

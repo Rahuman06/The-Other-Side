@@ -36,8 +36,8 @@ test.describe('Phase 5 — Premium Game UI/UX, Controls and Player Experience', 
     await page.waitForTimeout(500);
     await page.screenshot({ path: 'screenshots/phase5-object-guide.png' });
 
-    // Click Next Page button on Object Guide (modal center 640, 360, next button around x=760, y=555)
-    await canvas.click({ position: { x: 760, y: 555 } });
+    // Click Next Page button on Object Guide (modal center 640, 360, next button at x=780, y=583)
+    await canvas.click({ position: { x: 780, y: 583 } });
     await page.waitForTimeout(400);
     await page.screenshot({ path: 'screenshots/phase5-object-guide-page2.png' });
 

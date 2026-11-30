@@ -29,6 +29,8 @@ export class CharacterAnimator {
 
   // Animation states
   private idleTime: number = 0;
+  private idleRedrawAccum: number = 0;
+  private hasDrawnInitialStickmen: boolean = false;
   private realFacing: MoveDirection = 'right';
   private shadowFacing: MoveDirection = 'left';
 
@@ -108,7 +110,7 @@ export class CharacterAnimator {
   public update(_time: number, delta: number): void {
     this.idleTime += delta * 0.003;
 
-    // 1. Idle breathing float
+    // 1. Idle breathing float (smooth 60fps transform without forcing per-frame Graphics rebuild)
     const floatAmount = this.isReducedMotion ? 0 : Math.sin(this.idleTime * 2.5) * 1.5;
 
     this.realGraphics.y = floatAmount + this.realOffsetY;
@@ -120,20 +122,27 @@ export class CharacterAnimator {
     this.realGraphics.setScale(this.realScaleX, this.realScaleY);
     this.shadowGraphics.setScale(this.shadowScaleX, this.shadowScaleY);
 
-    // Redraw stickmen with current walk cycle phase
-    this.renderStickman(
-      this.realGraphics,
-      true,
-      this.realIsWalking ? this.realWalkPhase : 0,
-      this.realFacing
-    );
+    // Full 60fps redraw during active walk stride; throttle subtle idle headBob redraws to ~12fps
+    const isWalking = this.realIsWalking || this.shadowIsWalking;
+    this.idleRedrawAccum += delta;
+    if (isWalking || !this.hasDrawnInitialStickmen || (!this.isReducedMotion && this.idleRedrawAccum >= 80)) {
+      this.idleRedrawAccum = 0;
+      this.hasDrawnInitialStickmen = true;
 
-    this.renderStickman(
-      this.shadowGraphics,
-      false,
-      this.shadowIsWalking ? this.shadowWalkPhase : 0,
-      this.shadowFacing
-    );
+      this.renderStickman(
+        this.realGraphics,
+        true,
+        this.realIsWalking ? this.realWalkPhase : 0,
+        this.realFacing
+      );
+
+      this.renderStickman(
+        this.shadowGraphics,
+        false,
+        this.shadowIsWalking ? this.shadowWalkPhase : 0,
+        this.shadowFacing
+      );
+    }
 
     // 2. Update disintegration shards
     this.updateShards(delta);
@@ -157,9 +166,17 @@ export class CharacterAnimator {
     idleTime: number = 0,
     isReducedMotion: boolean = false,
     reachArm: 'none' | 'left' | 'right' = 'none',
-    reachProgress: number = 0
+    reachProgress: number = 0,
+    originX: number = 0,
+    originY: number = 0,
+    clearFirst: boolean = true
   ): void {
-    g.clear();
+    if (clearFirst) {
+      g.clear();
+    }
+
+    const ox = originX;
+    const oy = originY;
 
     const color = customColor !== undefined
       ? customColor
@@ -171,9 +188,9 @@ export class CharacterAnimator {
 
     // Dimensions
     const headRadius = s * 0.16;
-    const headY = -s * 0.22;
+    const headY = oy - s * 0.22;
     const neckY = headY + headRadius * 0.8;
-    const pelvisY = s * 0.08;
+    const pelvisY = oy + s * 0.08;
     const strokeW = Math.max(2, Math.round(s * 0.07));
     const capR = strokeW / 2;
 
@@ -194,24 +211,24 @@ export class CharacterAnimator {
     // 1. Torso
     g.lineStyle(strokeW, color, 1);
     g.beginPath();
-    g.moveTo(0, neckY);
-    g.lineTo(0, pelvisY);
+    g.moveTo(ox, neckY);
+    g.lineTo(ox, pelvisY);
     g.strokePath();
 
     // 2. Legs
     // Left Leg
-    const lx1 = Math.sin(legAngle1) * legLen;
+    const lx1 = ox + Math.sin(legAngle1) * legLen;
     const ly1 = pelvisY + Math.cos(legAngle1) * legLen;
     g.beginPath();
-    g.moveTo(0, pelvisY);
+    g.moveTo(ox, pelvisY);
     g.lineTo(lx1, ly1);
     g.strokePath();
 
     // Right Leg
-    const lx2 = Math.sin(legAngle2) * legLen;
+    const lx2 = ox + Math.sin(legAngle2) * legLen;
     const ly2 = pelvisY + Math.cos(legAngle2) * legLen;
     g.beginPath();
-    g.moveTo(0, pelvisY);
+    g.moveTo(ox, pelvisY);
     g.lineTo(lx2, ly2);
     g.strokePath();
 
@@ -225,25 +242,25 @@ export class CharacterAnimator {
     const effArmLen2 = reachArm === 'right' && rp > 0 ? armLen * (1 + rp * 0.35) : armLen;
 
     // Left Arm
-    const ax1 = Math.sin(effArmAngle1) * effArmLen1;
+    const ax1 = ox + Math.sin(effArmAngle1) * effArmLen1;
     const ay1 = shoulderY + Math.cos(effArmAngle1) * effArmLen1;
     g.beginPath();
-    g.moveTo(0, shoulderY);
+    g.moveTo(ox, shoulderY);
     g.lineTo(ax1, ay1);
     g.strokePath();
 
     // Right Arm
-    const ax2 = Math.sin(effArmAngle2) * effArmLen2;
+    const ax2 = ox + Math.sin(effArmAngle2) * effArmLen2;
     const ay2 = shoulderY + Math.cos(effArmAngle2) * effArmLen2;
     g.beginPath();
-    g.moveTo(0, shoulderY);
+    g.moveTo(ox, shoulderY);
     g.lineTo(ax2, ay2);
     g.strokePath();
 
     // 4. Rounded endpoints for smooth minimalist finish
     g.fillStyle(color, 1);
-    g.fillCircle(0, neckY, capR);
-    g.fillCircle(0, pelvisY, capR);
+    g.fillCircle(ox, neckY, capR);
+    g.fillCircle(ox, pelvisY, capR);
     g.fillCircle(lx1, ly1, capR);
     g.fillCircle(lx2, ly2, capR);
     g.fillCircle(ax1, ay1, capR);
@@ -251,7 +268,7 @@ export class CharacterAnimator {
 
     // 5. Head with subtle natural breathing bob
     const headBob = isReducedMotion ? 0 : Math.sin(idleTime * 2.5) * (s * 0.015);
-    const headX = headBob;
+    const headX = ox + headBob;
     g.fillStyle(color, 1);
     g.fillCircle(headX, headY, headRadius);
 

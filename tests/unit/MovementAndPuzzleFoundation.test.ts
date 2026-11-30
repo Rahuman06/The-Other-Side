@@ -311,6 +311,23 @@ describe('Phase 2 — Four-Direction Movement and Puzzle Foundation', () => {
       expect(cp.isActivated).toBe(false); // Cleared
       expect(turn.getLastCheckpointId()).toBeNull();
     });
+
+    it('Supports synchronous endAnimation inside onMoveCommitted (Reduced Motion mode) without locking subsequent turns', () => {
+      const turnRef = new TurnEngine(movementEngine, {
+        onMoveCommitted: () => {
+          // Simulate Reduced Motion synchronous animation finish during onMoveCommitted
+          turnRef.endAnimation();
+        },
+      });
+
+      const r1 = turnRef.handleInput('right');
+      expect(r1?.playerMoved).toBe(true);
+      expect(turnRef.isAnimationActive).toBe(false);
+
+      const r2 = turnRef.handleInput('right');
+      expect(r2?.playerMoved).toBe(true);
+      expect(turnRef.isAnimationActive).toBe(false);
+    });
   });
 
   // =========================================================================

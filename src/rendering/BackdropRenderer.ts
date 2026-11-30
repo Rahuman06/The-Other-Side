@@ -119,6 +119,8 @@ export class BackdropRenderer {
   private isUserReducedMotion: boolean = false;
   private isTabVisible: boolean = true;
   private lastTime: number = 0;
+  private lastGameRenderTime: number = 0;
+  private forceRedraw: boolean = true;
   private dpr: number = 1;
   private cachedPhaserCanvas: HTMLCanvasElement | null = null;
   private cachedVpRect = { x: 0, y: 0, w: 1280, h: 720, hasSurround: false };
@@ -154,6 +156,8 @@ export class BackdropRenderer {
     if (instance.mode !== mode) {
       instance.mode = mode;
       instance.vpDirty = true;
+      instance.forceRedraw = true;
+      instance.handleResize();
     }
   }
 
@@ -164,12 +168,18 @@ export class BackdropRenderer {
 
   public static setDimmed(dimmed: boolean): void {
     const instance = BackdropRenderer.getInstance();
-    instance.isDimmed = dimmed;
+    if (instance.isDimmed !== dimmed) {
+      instance.isDimmed = dimmed;
+      instance.forceRedraw = true;
+    }
   }
 
   public static setReducedMotion(reduced: boolean): void {
     const instance = BackdropRenderer.getInstance();
-    instance.isUserReducedMotion = reduced;
+    if (instance.isUserReducedMotion !== reduced) {
+      instance.isUserReducedMotion = reduced;
+      instance.forceRedraw = true;
+    }
   }
 
   public static init(): BackdropRenderer {
@@ -249,13 +259,19 @@ export class BackdropRenderer {
     if (!this.canvas || !this.ctx) return;
     const w = window.innerWidth || document.documentElement.clientWidth || 1280;
     const h = window.innerHeight || document.documentElement.clientHeight || 720;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const maxDpr = this.mode === 'game' ? 1.25 : 1.5;
+    this.dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
-    this.canvas.width = Math.floor(w * this.dpr);
-    this.canvas.height = Math.floor(h * this.dpr);
-    this.canvas.style.width = `${w}px`;
-    this.canvas.style.height = `${h}px`;
+    const targetW = Math.floor(w * this.dpr);
+    const targetH = Math.floor(h * this.dpr);
+    if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
+      this.canvas.style.width = `${w}px`;
+      this.canvas.style.height = `${h}px`;
+    }
     this.vpDirty = true;
+    this.forceRedraw = true;
   }
 
   private getGameViewportRect(canvasW: number, canvasH: number): {
@@ -429,8 +445,18 @@ export class BackdropRenderer {
       return;
     }
 
-    const dt = Math.min(now - this.lastTime, 100);
+    // In gameplay mode, render subtle surrounding aura at ~30fps (while still honoring immediate modal/resize redraws)
+    if (this.mode === 'game' && !this.forceRedraw && now - this.lastGameRenderTime < 32) {
+      this.animFrameId = requestAnimationFrame(this.loop);
+      return;
+    }
+
+    const dt = Math.min(now - (this.mode === 'game' ? (this.lastGameRenderTime || this.lastTime) : this.lastTime), 100);
     this.lastTime = now;
+    if (this.mode === 'game') {
+      this.lastGameRenderTime = now;
+    }
+    this.forceRedraw = false;
 
     this.render(now, dt);
     this.animFrameId = requestAnimationFrame(this.loop);

@@ -48,6 +48,7 @@ export class HintModal {
   private revealedTier: HintTier | null = null;
   private isAdPending: boolean = false;
   private isActionProcessing: boolean = false;
+  private lastUnlockAt: number = 0;
   private statusMessage: string = '';
   private statusTone: 'info' | 'warning' | 'success' = 'info';
 
@@ -592,6 +593,11 @@ export class HintModal {
 
     // 1. Already unlocked -> Reveal or Hide at zero cost (no credit or ad)
     if (unlocked.includes(tier)) {
+      // Prevent accidental double-tap / slow-frame queued tap from immediately collapsing a freshly unlocked hint
+      if (this.revealedTier === tier && Date.now() - this.lastUnlockAt < 450) {
+        releaseDebounce();
+        return;
+      }
       AudioManager.getInstance().sfx.playUiClick();
       if (this.revealedTier === tier) {
         this.revealedTier = null;
@@ -620,6 +626,7 @@ export class HintModal {
       AudioManager.getInstance().sfx.playUiClick();
       const res = this.storage.useFreeHintCredit(this.currentLevelId, tier);
       if (res.success) {
+        this.lastUnlockAt = Date.now();
         this.revealedTier = tier;
         this.statusTone = 'success';
         this.statusMessage = '';
@@ -671,6 +678,7 @@ export class HintModal {
     // Only unlock when official Poki SDK strictly returned true
     if (resultRewarded) {
       const { newlyUnlocked } = this.storage.unlockHintViaRewardedAd(this.currentLevelId, tier);
+      this.lastUnlockAt = Date.now();
       this.revealedTier = tier;
       this.statusTone = 'success';
       this.statusMessage = '';

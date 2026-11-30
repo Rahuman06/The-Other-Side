@@ -4,6 +4,8 @@ import { KeyboardNavManager, FocusableItem } from './KeyboardNavManager';
 import { AudioManager } from '../audio/AudioManager';
 import { BackdropRenderer } from '../rendering/BackdropRenderer';
 import { MobileControlsOverlay } from './MobileControlsOverlay';
+import { CharacterAnimator } from '../rendering/CharacterAnimator';
+import { PuzzleObjectRenderer } from '../rendering/PuzzleObjectRenderer';
 
 export interface GuideObjectEntry {
   readonly id: string;
@@ -21,9 +23,11 @@ export interface GuideObjectEntry {
     y: number,
     size: number,
     isReal: boolean,
-    stateVariant?: number
+    stateVariant?: number,
+    cardContainer?: Phaser.GameObjects.Container
   ) => void;
   readonly hasMultipleStates?: boolean;
+  readonly stateLabels?: string;
 }
 
 export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
@@ -38,51 +42,22 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     worldAvailability: 'BOTH WORLDS',
     crossWorldRelationship: 'Use walls in one world to align the other character.',
     renderExactAsset: (g, x, y, size, isReal) => {
-      // Exact Stickman character from CharacterAnimator
-      const color = isReal ? PALETTE.real.character : PALETTE.shadow.character;
-      const eyeColor = isReal ? 0xffffff : 0x000000;
-      const s = size;
-
-      const headRadius = s * 0.16;
-      const headY = y - s * 0.22;
-      const neckY = headY + headRadius * 0.8;
-      const pelvisY = y + s * 0.08;
-      const strokeW = Math.max(2, Math.round(s * 0.07));
-
-      // Torso
-      g.lineStyle(strokeW, color, 1);
-      g.beginPath();
-      g.moveTo(x, neckY);
-      g.lineTo(x, pelvisY);
-      g.strokePath();
-
-      // Standing Legs
-      const legLen = s * 0.26;
-      g.beginPath();
-      g.moveTo(x, pelvisY);
-      g.lineTo(x - s * 0.08, pelvisY + legLen);
-      g.moveTo(x, pelvisY);
-      g.lineTo(x + s * 0.08, pelvisY + legLen);
-      g.strokePath();
-
-      // Standing Arms
-      const shoulderY = neckY + (pelvisY - neckY) * 0.25;
-      const armLen = s * 0.22;
-      g.beginPath();
-      g.moveTo(x, shoulderY);
-      g.lineTo(x - s * 0.10, shoulderY + armLen);
-      g.moveTo(x, shoulderY);
-      g.lineTo(x + s * 0.10, shoulderY + armLen);
-      g.strokePath();
-
-      // Head
-      g.fillStyle(color, 1);
-      g.fillCircle(x, headY, headRadius);
-
-      // Eye
-      const eyeR = Math.max(1.2, headRadius * 0.18);
-      g.fillStyle(eyeColor, 1);
-      g.fillCircle(x + (isReal ? 2 : -2), headY - headRadius * 0.1, eyeR);
+      CharacterAnimator.renderProceduralStickman(
+        g,
+        isReal,
+        size,
+        0,
+        isReal ? 'right' : 'left',
+        undefined,
+        undefined,
+        0,
+        true,
+        'none',
+        0,
+        x,
+        y,
+        false
+      );
     },
   },
   {
@@ -95,31 +70,49 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     dangerOrLimitation: 'Entering only one exit will not finish the level.',
     worldAvailability: 'BOTH WORLDS',
     crossWorldRelationship: 'Both the Real and Shadow exits must be occupied together.',
-    hasMultipleStates: true,
-    renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
-      // Exact Exit from PuzzleObjectRenderer.renderExit
-      const s = size * 0.82;
-      const isUnlocked = stateVariant !== 1;
-      const frameCol = isReal ? PALETTE.real.walls : PALETTE.shadow.walls;
-      const doorPanelCol = isReal ? 0x181818 : 0xeeeeee;
-      const innerBorderCol = isReal ? 0x333333 : 0xcccccc;
-
-      if (isUnlocked) {
-        g.lineStyle(2.5, 0x00e5ff, 0.6);
-        g.strokeRoundedRect(x - s / 2 - 2, y - s / 2 - 2, s + 4, s + 4, 6);
+    renderExactAsset: (g, x, y, size, isReal, _stateVariant, cardContainer) => {
+      PuzzleObjectRenderer.drawExitDoorway(g, x, y, size, isReal, true, 0.8);
+      if (cardContainer && g.scene) {
+        const fontSizeNum = Math.max(11, Math.round(size * 0.26));
+        const exitTxt = g.scene.add
+          .text(x, y, 'EXIT', {
+            fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace, sans-serif',
+            fontSize: `${fontSizeNum}px`,
+            fontStyle: 'bold',
+            color: isReal ? '#FFFFFF' : '#000000',
+            align: 'center',
+          })
+          .setOrigin(0.5, 0.5);
+        cardContainer.add(exitTxt);
       }
-
-      g.fillStyle(doorPanelCol, 1);
-      g.fillRoundedRect(x - s / 2, y - s / 2, s, s, 4);
-
-      g.lineStyle(2, frameCol, 0.95);
-      g.strokeRoundedRect(x - s / 2, y - s / 2, s, s, 4);
-
-      g.lineStyle(1.5, innerBorderCol, 0.8);
-      g.strokeRoundedRect(x - s / 2 + 3, y - s / 2 + 3, s - 6, s - 6, 3);
-
-      g.fillStyle(frameCol, 1);
-      g.fillRect(x - s / 2, y + s / 2 - 3, s, 3);
+    },
+  },
+  {
+    id: 'wall',
+    name: 'SOLID WALL',
+    category: 'ENVIRONMENT',
+    description: 'Impassable architectural wall block. Halts movement and stops laser beams.',
+    howItWorks: 'Blocks movement in its own world while allowing the mirrored partner to move.',
+    effect: 'Use walls selectively in one world to change character alignment.',
+    dangerOrLimitation: 'Cannot be crossed or destroyed even with countdown bombs.',
+    worldAvailability: 'BOTH WORLDS',
+    crossWorldRelationship: 'Pushing one character against a wall shifts relative world symmetry.',
+    renderExactAsset: (g, x, y, size, isReal) => {
+      PuzzleObjectRenderer.drawWallTile(g, x, y, size * 0.88, isReal);
+    },
+  },
+  {
+    id: 'static_hazard',
+    name: 'STATIC HAZARD',
+    category: 'HAZARDS',
+    description: 'Stationary floor trap marked with a bordered cross. Avoid stepping on it.',
+    howItWorks: 'Remains active continuously on its tile throughout the level.',
+    effect: 'Triggers immediate checkpoint respawn if either character touches it.',
+    dangerOrLimitation: 'Some surprise rooms activate hidden floor hazards dynamically.',
+    worldAvailability: 'BOTH WORLDS',
+    crossWorldRelationship: 'Resetting from a hazard in either world returns both characters.',
+    renderExactAsset: (g, x, y, size, isReal) => {
+      PuzzleObjectRenderer.drawStaticHazardTile(g, x, y, size * 0.9, isReal);
     },
   },
   {
@@ -133,35 +126,9 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     worldAvailability: 'BOTH WORLDS',
     crossWorldRelationship: 'A switch in one world often unlocks a path in the other.',
     hasMultipleStates: true,
+    stateLabels: 'OFF  •  ON STATES',
     renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
-      // Exact Switch from PuzzleObjectRenderer.renderSwitches
-      const s = size * 0.36;
-      const strokeCol = isReal ? PALETTE.real.walls : PALETTE.shadow.walls;
-      const accentCol = 0x00e5ff;
-      const isActive = stateVariant === 1;
-
-      g.fillStyle(isReal ? 0xdddddd : 0x222222, 1);
-      g.fillRoundedRect(x - s, y - s, s * 2, s * 2, 4);
-      g.lineStyle(2, strokeCol, 0.95);
-      g.strokeRoundedRect(x - s, y - s, s * 2, s * 2, 4);
-
-      const ledColor = isActive ? accentCol : (isReal ? 0x777777 : 0x444444);
-      g.fillStyle(ledColor, 1);
-      g.fillCircle(x + s * 0.5, y - s * 0.5, 3.5);
-
-      const armLen = s * 0.9;
-      const angle = isActive ? -Math.PI / 4 : (Math.PI * 3) / 4;
-      const lx = x + Math.cos(angle) * armLen;
-      const ly = y + Math.sin(angle) * armLen;
-
-      g.lineStyle(3, strokeCol, 1);
-      g.lineBetween(x, y, lx, ly);
-
-      g.fillStyle(isActive ? accentCol : strokeCol, 1);
-      g.fillCircle(lx, ly, 4);
-
-      g.fillStyle(strokeCol, 1);
-      g.fillCircle(x, y, 3);
+      PuzzleObjectRenderer.drawSwitchAsset(g, x, y, size, isReal, stateVariant === 1);
     },
   },
   {
@@ -175,41 +142,9 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     worldAvailability: 'BOTH WORLDS',
     crossWorldRelationship: 'Often controlled by switches or plates in the opposite world.',
     hasMultipleStates: true,
+    stateLabels: 'CLOSED  •  OPEN',
     renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
-      // Exact Blast Door from PuzzleObjectRenderer.renderDoors
-      const s = size * 0.84;
-      const strokeCol = isReal ? PALETTE.real.walls : PALETTE.shadow.walls;
-      const fillCol = isReal ? 0x222222 : 0xd8d8d8;
-      const isOpen = stateVariant === 1;
-
-      if (!isOpen) {
-        g.fillStyle(fillCol, 0.98);
-        g.fillRoundedRect(x - s / 2, y - s / 2, s, s, 4);
-        g.lineStyle(2, strokeCol, 1);
-        g.strokeRoundedRect(x - s / 2, y - s / 2, s, s, 4);
-
-        const barH = 6;
-        g.fillStyle(isReal ? 0x111111 : 0xffffff, 1);
-        g.fillRect(x - s / 2 + 4, y - barH / 2, s - 8, barH);
-
-        g.lineStyle(1.5, isReal ? 0x444444 : 0xbbbbbb, 0.8);
-        g.lineBetween(x - s * 0.35, y - s * 0.25, x, y - s * 0.15);
-        g.lineBetween(x, y - s * 0.15, x + s * 0.35, y - s * 0.25);
-        g.lineBetween(x - s * 0.35, y + s * 0.25, x, y + s * 0.15);
-        g.lineBetween(x, y + s * 0.15, x + s * 0.35, y + s * 0.25);
-
-        g.fillStyle(strokeCol, 1);
-        g.fillRect(x - 5, y - 7, 10, 14);
-      } else {
-        g.lineStyle(2, strokeCol, 0.4);
-        g.strokeRoundedRect(x - s / 2, y - s / 2, s, s, 4);
-        const leafW = 6;
-        g.fillStyle(strokeCol, 0.7);
-        g.fillRect(x - s / 2, y - s / 2, leafW, s);
-        g.fillRect(x + s / 2 - leafW, y - s / 2, leafW, s);
-        g.lineStyle(1.5, 0x00e5ff, 0.6);
-        g.strokeCircle(x, y, 4);
-      }
+      PuzzleObjectRenderer.drawDoorAsset(g, x, y, size, isReal, stateVariant === 1);
     },
   },
   {
@@ -223,45 +158,7 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     worldAvailability: 'BOTH WORLDS',
     crossWorldRelationship: 'Watch both worlds at once since horizontal moves are mirrored.',
     renderExactAsset: (g, x, y, size, isReal) => {
-      // Exact Saw from PuzzleObjectRenderer.renderMovingHazards
-      const r = size * 0.35;
-      const col = isReal ? PALETTE.real.character : PALETTE.shadow.character;
-      const teeth = 8;
-
-      g.lineStyle(1.5, col, 0.25);
-      g.strokeCircle(x, y, r * 1.15);
-
-      g.fillStyle(isReal ? 0x222222 : 0xdddddd, 0.95);
-      g.fillCircle(x, y, r);
-      g.lineStyle(2, col, 1);
-      g.strokeCircle(x, y, r);
-
-      for (let i = 0; i < teeth; i++) {
-        const a = (i * Math.PI * 2) / teeth;
-        const toothTipA = a + 0.22;
-        const xRoot = x + Math.cos(a) * (r * 0.85);
-        const yRoot = y + Math.sin(a) * (r * 0.85);
-        const xTip = x + Math.cos(toothTipA) * (r * 1.25);
-        const yTip = y + Math.sin(toothTipA) * (r * 1.25);
-        const xBack = x + Math.cos(a + 0.38) * (r * 0.95);
-        const yBack = y + Math.sin(a + 0.38) * (r * 0.95);
-
-        g.fillStyle(col, 1);
-        g.beginPath();
-        g.moveTo(xRoot, yRoot);
-        g.lineTo(xTip, yTip);
-        g.lineTo(xBack, yBack);
-        g.closePath();
-        g.fillPath();
-      }
-
-      g.fillStyle(isReal ? 0x444444 : 0xaaaaaa, 1);
-      g.fillCircle(x, y, r * 0.38);
-      g.lineStyle(1.5, col, 1);
-      g.strokeCircle(x, y, r * 0.38);
-
-      g.fillStyle(col, 1);
-      g.fillCircle(x, y, r * 0.12);
+      PuzzleObjectRenderer.drawSawBladeAsset(g, x, y, size, isReal, 0.25);
     },
   },
   {
@@ -275,38 +172,25 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     worldAvailability: 'BOTH WORLDS',
     crossWorldRelationship: 'Cross-world bombs shatter cracked walls in both worlds at once.',
     hasMultipleStates: true,
-    renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
-      // Exact Bomb from PuzzleObjectRenderer.renderBombs
-      const r = size * 0.33;
+    stateLabels: 'IDLE  •  ARMED',
+    renderExactAsset: (g, x, y, size, isReal, stateVariant, cardContainer) => {
       const isArmed = stateVariant === 1;
-
       if (isArmed) {
-        g.lineStyle(1.5, 0xff3300, 0.5);
+        const dangerCol = isReal ? 0xcc2200 : 0xff4422;
+        g.lineStyle(1.5, dangerCol, 0.55);
         g.strokeRect(x - size * 0.45, y - size * 0.45, size * 0.9, size * 0.9);
       }
-
-      const shellCol = isReal ? 0x1a1a1a : 0xf0f0f0;
-      const rimCol = isReal ? 0x444444 : 0xcccccc;
-      g.fillStyle(shellCol, 1);
-      g.fillCircle(x, y, r);
-      g.lineStyle(2.5, rimCol, 1);
-      g.strokeCircle(x, y, r);
-
-      const neckW = r * 0.6;
-      const neckH = 5;
-      g.fillStyle(rimCol, 1);
-      g.fillRect(x - neckW / 2, y - r - neckH + 1, neckW, neckH);
-
-      if (isArmed) {
-        g.lineStyle(2, 0xff4400, 1);
-        g.beginPath();
-        g.moveTo(x, y - r - neckH + 1);
-        g.lineTo(x + 5, y - r - neckH - 4);
-        g.lineTo(x + 8, y - r - neckH - 8);
-        g.strokePath();
-
-        g.fillStyle(0xffaa00, 1);
-        g.fillCircle(x + 8, y - r - neckH - 8, 3);
+      PuzzleObjectRenderer.drawBombAsset(g, x, y, size, isReal, isArmed);
+      if (cardContainer && g.scene) {
+        const numTxt = g.scene.add
+          .text(x, y, isArmed ? '2' : '3', {
+            fontFamily: 'system-ui, -apple-system, sans-serif',
+            fontSize: '14px',
+            fontStyle: 'bold',
+            color: isArmed ? '#FF3333' : (isReal ? '#FFFFFF' : '#000000'),
+          })
+          .setOrigin(0.5);
+        cardContainer.add(numTxt);
       }
     },
   },
@@ -321,41 +205,9 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     worldAvailability: 'BOTH WORLDS',
     crossWorldRelationship: 'Can link distant rooms or transfer lasers between worlds.',
     hasMultipleStates: true,
+    stateLabels: 'NORMAL  •  CORRUPTED',
     renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
-      // Exact Portal from PuzzleObjectRenderer.renderPortals
-      const r = size * 0.36;
-      const col = isReal ? PALETTE.real.character : PALETTE.shadow.character;
-      const isCorrupted = stateVariant === 1;
-
-      if (isCorrupted) {
-        const corruptionCol = 0xff0055;
-        g.lineStyle(2.5, corruptionCol, 0.95);
-        g.strokeCircle(x, y, r);
-
-        for (let i = 0; i < 6; i++) {
-          const a = (i * Math.PI * 2) / 6;
-          g.lineStyle(2, corruptionCol, 0.8);
-          g.lineBetween(x + Math.cos(a) * (r * 0.9), y + Math.sin(a) * (r * 0.9), x + Math.cos(a) * (r * 1.25), y + Math.sin(a) * (r * 1.25));
-        }
-
-        g.fillStyle(0x1a000d, 1);
-        g.fillCircle(x, y, r * 0.65);
-        g.fillStyle(corruptionCol, 0.7);
-        g.fillCircle(x, y, r * 0.25);
-      } else {
-        g.lineStyle(2.5, col, 0.9);
-        g.strokeCircle(x, y, r);
-
-        const arms = 4;
-        for (let i = 0; i < arms; i++) {
-          const a = (i * Math.PI * 2) / arms;
-          g.lineStyle(1.5, col, 0.6);
-          g.lineBetween(x + Math.cos(a) * (r * 0.4), y + Math.sin(a) * (r * 0.4), x + Math.cos(a + 0.6) * (r * 0.9), y + Math.sin(a + 0.6) * (r * 0.9));
-        }
-
-        g.fillStyle(isReal ? 0x050505 : 0xf8f8f8, 0.95);
-        g.fillCircle(x, y, r * 0.28);
-      }
+      PuzzleObjectRenderer.drawPortalAsset(g, x, y, size, isReal, stateVariant === 1, 0.4, -0.4);
     },
   },
   {
@@ -369,35 +221,9 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     worldAvailability: 'BOTH WORLDS',
     crossWorldRelationship: 'Beams can travel through portals or hit mirrors across rooms.',
     renderExactAsset: (g, x, y, size, isReal) => {
-      // Exact Laser Emitter & Beam from PuzzleObjectRenderer
-      const r = size * 0.34;
-      const col = isReal ? PALETTE.real.character : PALETTE.shadow.character;
-      const accentCol = 0x00e5ff;
-
-      // Projector
-      g.fillStyle(isReal ? 0x222222 : 0xdddddd, 1);
-      g.fillCircle(x - 8, y, r);
-      g.lineStyle(2, col, 0.95);
-      g.strokeCircle(x - 8, y, r);
-
-      // Nozzle
-      g.lineStyle(4, col, 1);
-      g.lineBetween(x - 8, y, x + 10, y);
-      g.lineStyle(2, accentCol, 1);
-      g.lineBetween(x - 8, y, x + 10, y);
-
-      // Glowing core
-      g.fillStyle(accentCol, 1);
-      g.fillCircle(x - 8, y, r * 0.4);
-
-      // Emitted Beam
-      const beamEndX = x + size * 0.46;
-      g.lineStyle(6, accentCol, 0.28);
-      g.lineBetween(x + 10, y, beamEndX, y);
-      g.lineStyle(3, accentCol, 0.75);
-      g.lineBetween(x + 10, y, beamEndX, y);
-      g.lineStyle(1.5, 0xffffff, 1);
-      g.lineBetween(x + 10, y, beamEndX, y);
+      const nozzleX = x - 6;
+      PuzzleObjectRenderer.drawLaserEmitterAsset(g, nozzleX, y, size, isReal, true, 'right');
+      PuzzleObjectRenderer.drawLaserBeamSegment(g, nozzleX + size * 0.42, y, x + size * 0.48, y);
     },
   },
   {
@@ -410,29 +236,10 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     dangerOrLimitation: 'Check where the reflected beam points before moving.',
     worldAvailability: 'BOTH WORLDS',
     crossWorldRelationship: 'Aim lasers into portals or receivers to open gates.',
-    renderExactAsset: (g, x, y, size, isReal) => {
-      // Exact Laser Mirror from PuzzleObjectRenderer.renderLaserMirrors
-      const s = size * 0.38;
-      const col = isReal ? PALETTE.real.character : PALETTE.shadow.character;
-      const mirrorCol = 0x00e5ff;
-
-      g.lineStyle(1.5, col, 0.45);
-      g.strokeCircle(x, y, s * 0.85);
-
-      const x1 = x - s;
-      const y1 = y + s;
-      const x2 = x + s;
-      const y2 = y - s;
-
-      g.lineStyle(5, isReal ? 0x111111 : 0xffffff, 0.95);
-      g.lineBetween(x1, y1, x2, y2);
-      g.lineStyle(3, mirrorCol, 0.95);
-      g.lineBetween(x1, y1, x2, y2);
-      g.lineStyle(1.5, 0xffffff, 0.9);
-      g.lineBetween(x - s * 0.3, y + s * 0.3, x + s * 0.3, y - s * 0.3);
-
-      g.fillStyle(col, 1);
-      g.fillCircle(x, y, 4);
+    hasMultipleStates: true,
+    stateLabels: 'TILT /  •  TILT \\',
+    renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
+      PuzzleObjectRenderer.drawLaserMirrorAsset(g, x, y, size, isReal, stateVariant === 1 ? '\\' : '/');
     },
   },
   {
@@ -446,32 +253,9 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     worldAvailability: 'BOTH WORLDS',
     crossWorldRelationship: 'Often powers gates guarding exits or key rooms.',
     hasMultipleStates: true,
+    stateLabels: 'IDLE  •  POWERED',
     renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
-      // Exact Laser Receiver from PuzzleObjectRenderer.renderLaserReceivers
-      const s = size * 0.38;
-      const col = isReal ? PALETTE.real.character : PALETTE.shadow.character;
-      const accentCol = 0x00e5ff;
-      const isPowered = stateVariant === 1;
-
-      g.fillStyle(isReal ? 0x222222 : 0xdddddd, 0.9);
-      g.fillRoundedRect(x - s, y - s, s * 2, s * 2, 5);
-      g.lineStyle(2, col, 0.95);
-      g.strokeRoundedRect(x - s, y - s, s * 2, s * 2, 5);
-
-      g.lineStyle(1.5, isPowered ? accentCol : col, isPowered ? 1 : 0.4);
-      g.strokeCircle(x, y, s * 0.65);
-
-      if (isPowered) {
-        g.fillStyle(accentCol, 0.9);
-        g.fillCircle(x, y, s * 0.4);
-        g.fillStyle(0xffffff, 1);
-        g.fillCircle(x, y, s * 0.2);
-        g.lineStyle(2.5, accentCol, 0.4);
-        g.strokeCircle(x, y, s * 0.9);
-      } else {
-        g.fillStyle(col, 0.35);
-        g.fillCircle(x, y, s * 0.25);
-      }
+      PuzzleObjectRenderer.drawLaserReceiverAsset(g, x, y, size, isReal, stateVariant === 1);
     },
   },
   {
@@ -485,34 +269,16 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     worldAvailability: 'BOTH WORLDS',
     crossWorldRelationship: 'Resets cleanly if you reload at a checkpoint or restart.',
     hasMultipleStates: true,
+    stateLabels: 'CRACKED  •  COLLAPSED',
     renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
-      // Exact Collapsing Floor from PuzzleObjectRenderer.renderCollapsingFloors
-      const s = size * 0.46;
-      const col = isReal ? PALETTE.real.character : PALETTE.shadow.character;
-
-      if (stateVariant === 2) {
-        // Collapsed Abyss
-        g.fillStyle(isReal ? 0x101010 : 0xe0e0e0, 0.95);
-        g.fillRect(x - s, y - s, s * 2, s * 2);
-        g.lineStyle(2, col, 0.6);
-        g.strokeRect(x - s, y - s, s * 2, s * 2);
-      } else if (stateVariant === 1) {
-        // Cracked
-        g.lineStyle(2, col, 0.85);
-        g.beginPath();
-        g.moveTo(x - s * 0.8, y - s * 0.7);
-        g.lineTo(x - s * 0.1, y - s * 0.1);
-        g.lineTo(x + s * 0.7, y - s * 0.6);
-        g.moveTo(x - s * 0.1, y - s * 0.1);
-        g.lineTo(x - s * 0.4, y + s * 0.7);
-        g.moveTo(x - s * 0.1, y - s * 0.1);
-        g.lineTo(x + s * 0.8, y + s * 0.4);
-        g.strokePath();
-      } else {
-        // Intact
-        g.lineStyle(1, col, 0.35);
-        g.strokeRect(x - s * 0.75, y - s * 0.75, s * 1.5, s * 1.5);
-      }
+      PuzzleObjectRenderer.drawCollapsingFloorAsset(
+        g,
+        x,
+        y,
+        size,
+        isReal,
+        stateVariant === 1 ? 'COLLAPSED' : 'CRACKED'
+      );
     },
   },
   {
@@ -526,32 +292,9 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     worldAvailability: 'BOTH WORLDS',
     crossWorldRelationship: 'Stand one character or push a block onto a plate to hold a path open.',
     hasMultipleStates: true,
+    stateLabels: 'RAISED  •  PRESSED',
     renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
-      // Exact Pressure Plate from PuzzleObjectRenderer.renderPressurePlates
-      const s = size * 0.56;
-      const strokeCol = isReal ? PALETTE.real.walls : PALETTE.shadow.walls;
-      const isPressed = stateVariant === 1;
-
-      if (!isPressed) {
-        g.lineStyle(1, strokeCol, 0.4);
-        g.strokeRoundedRect(x - s / 2 - 2, y - s / 2 - 2, s + 4, s + 4, 4);
-
-        g.fillStyle(isReal ? 0xd0d0d0 : 0x303030, 0.95);
-        g.fillRoundedRect(x - s / 2, y - s / 2 - 2, s, s, 3);
-        g.lineStyle(1.5, strokeCol, 0.9);
-        g.strokeRoundedRect(x - s / 2, y - s / 2 - 2, s, s, 3);
-
-        g.lineStyle(1, strokeCol, 0.5);
-        g.strokeRect(x - s * 0.2, y - s * 0.2 - 2, s * 0.4, s * 0.4);
-      } else {
-        g.fillStyle(isReal ? 0x999999 : 0x555555, 1);
-        g.fillRoundedRect(x - s / 2, y - s / 2 + 1, s, s, 2);
-        g.lineStyle(2, 0x00e5ff, 0.9);
-        g.strokeRoundedRect(x - s / 2, y - s / 2 + 1, s, size * 0.56, 2);
-
-        g.fillStyle(0x00e5ff, 0.85);
-        g.fillRect(x - s * 0.15, y - s * 0.15 + 1, s * 0.3, s * 0.3);
-      }
+      PuzzleObjectRenderer.drawPressurePlateAsset(g, x, y, size, isReal, stateVariant === 1);
     },
   },
   {
@@ -565,18 +308,7 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     worldAvailability: 'BOTH WORLDS',
     crossWorldRelationship: 'Cross-world bombs can clear cracked walls in the other world too.',
     renderExactAsset: (g, x, y, size, isReal) => {
-      // Exact Destructible Wall from PuzzleObjectRenderer.renderDestructibleWalls
-      const s = size * 0.88;
-      const fillCol = isReal ? 0x222222 : 0xdddddd;
-      const strokeCol = isReal ? PALETTE.real.walls : PALETTE.shadow.walls;
-
-      g.fillStyle(fillCol, 1);
-      g.fillRect(x - s / 2, y - s / 2, s, s);
-
-      g.lineStyle(1.5, strokeCol, 0.7);
-      g.strokeRect(x - s / 2, y - s / 2, s, s);
-      g.lineBetween(x - s / 2, y, x + s / 2, y);
-      g.lineBetween(x, y - s / 2, x, y + s / 2);
+      PuzzleObjectRenderer.drawDestructibleWallAsset(g, x, y, size, isReal);
     },
   },
   {
@@ -589,29 +321,10 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     dangerOrLimitation: 'Saws start moving again once the freeze timer runs out.',
     worldAvailability: 'BOTH WORLDS',
     crossWorldRelationship: 'Freezes moving saws in both worlds simultaneously.',
-    renderExactAsset: (g, x, y, size, isReal) => {
-      // Exact Time Lock from PuzzleObjectRenderer.renderTimeLocks
-      const r = size * 0.38;
-      const col = isReal ? PALETTE.real.character : PALETTE.shadow.character;
-      const temporalCol = 0x00e5ff;
-
-      g.lineStyle(2, col, 0.9);
-      g.strokeCircle(x, y, r);
-
-      const teeth = 8;
-      for (let i = 0; i < teeth; i++) {
-        const a = (i * Math.PI * 2) / teeth;
-        g.lineStyle(1.5, col, 0.5);
-        g.lineBetween(x + Math.cos(a) * (r * 0.9), y + Math.sin(a) * (r * 0.9), x + Math.cos(a) * (r * 1.15), y + Math.sin(a) * (r * 1.15));
-      }
-
-      g.lineStyle(2, temporalCol, 1);
-      g.lineBetween(x, y, x + r * 0.6, y - r * 0.3);
-      g.fillStyle(0xffffff, 1);
-      g.fillCircle(x + r * 0.6, y - r * 0.3, 2.5);
-
-      g.fillStyle(col, 1);
-      g.fillCircle(x, y, 3);
+    hasMultipleStates: true,
+    stateLabels: 'IDLE  •  FROZEN',
+    renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
+      PuzzleObjectRenderer.drawTimeLockAsset(g, x, y, size, isReal, stateVariant === 1, -0.5);
     },
   },
   {
@@ -625,25 +338,30 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     worldAvailability: 'BOTH WORLDS',
     crossWorldRelationship: 'Active magnetic fields can attract or repel magnetic blocks.',
     renderExactAsset: (g, x, y, size, isReal) => {
-      // Exact Movable Block from PuzzleObjectRenderer.renderMovableBlocks
-      const s = size * 0.42;
-      const fillCol = isReal ? 0x2b2b2b : 0xd2d2d2;
-      const strokeCol = isReal ? 0xffffff : 0x111111;
-
-      g.fillStyle(fillCol, 0.98);
-      g.fillRoundedRect(x - s, y - s, s * 2, s * 2, 5);
-      g.lineStyle(2, strokeCol, 0.95);
-      g.strokeRoundedRect(x - s, y - s, s * 2, s * 2, 5);
-
-      const bSz = s * 0.35;
-      g.fillStyle(isReal ? 0x444444 : 0x999999, 1);
-      g.fillRect(x - s, y - s, bSz, bSz);
-      g.fillRect(x + s - bSz, y - s, bSz, bSz);
-      g.fillRect(x - s, y + s - bSz, bSz, bSz);
-      g.fillRect(x + s - bSz, y + s - bSz, bSz, bSz);
-
-      g.lineStyle(2, isReal ? 0x00e5ff : 0xff3366, 1);
-      g.strokeRect(x - s * 0.35, y - s * 0.35, s * 0.7, s * 0.7);
+      PuzzleObjectRenderer.drawMovableBlockAsset(g, x, y, size, isReal);
+    },
+  },
+  {
+    id: 'magnetic_field',
+    name: 'MAGNETIC FIELD',
+    category: 'MECHANISMS',
+    description: 'Pulls or pushes nearby movable blocks each turn along aligned rows or columns.',
+    howItWorks: 'Cyan fields ATTRACT movable blocks closer; orange fields REPEL blocks away.',
+    effect: 'Slides blocks automatically without standing beside them.',
+    dangerOrLimitation: 'Watch shifted block lanes so they do not trap your exit path.',
+    worldAvailability: 'BOTH WORLDS',
+    crossWorldRelationship: 'Can be toggled or triggered to slide blocks onto remote pressure plates.',
+    hasMultipleStates: true,
+    stateLabels: 'ATTRACT  •  REPEL',
+    renderExactAsset: (g, x, y, size, _isReal, stateVariant) => {
+      PuzzleObjectRenderer.drawMagneticFieldAsset(
+        g,
+        x,
+        y,
+        size,
+        stateVariant === 1 ? 'REPEL' : 'ATTRACT',
+        0.9
+      );
     },
   },
   {
@@ -656,30 +374,19 @@ export const ALL_GUIDE_OBJECTS: readonly GuideObjectEntry[] = [
     dangerOrLimitation: 'Both worlds must reach their beacon before the checkpoint activates.',
     worldAvailability: 'BOTH WORLDS',
     crossWorldRelationship: 'Restores positions and puzzle states across both worlds together.',
-    renderExactAsset: (g, x, y, size, isReal) => {
-      // Exact Checkpoint from PuzzleObjectRenderer.drawCheckpointPillar
-      const col = isReal ? PALETTE.real.walls : PALETTE.shadow.walls;
-      const accentCol = 0x00e5ff;
-      const r = size * 0.32;
-
-      g.lineStyle(1.5, col, 0.9);
-      g.strokeCircle(x, y, r);
-
-      const tickLen = 4;
-      g.lineStyle(2, col, 0.95);
-      g.lineBetween(x, y - r - tickLen, x, y - r + tickLen);
-      g.lineBetween(x, y + r - tickLen, x, y + r + tickLen);
-      g.lineBetween(x - r - tickLen, y, x - r + tickLen, y);
-      g.lineBetween(x + r - tickLen, y, x + r + tickLen, y);
-
-      g.lineStyle(2, accentCol, 0.7);
-      g.strokeCircle(x, y, r * 0.75);
-
-      g.fillStyle(accentCol, 0.9);
-      g.fillCircle(x, y, r * 0.35);
-
-      g.fillStyle(0xffffff, 0.95);
-      g.fillCircle(x, y, r * 0.18);
+    hasMultipleStates: true,
+    stateLabels: 'VISITED  •  ACTIVE',
+    renderExactAsset: (g, x, y, size, isReal, stateVariant) => {
+      PuzzleObjectRenderer.drawCheckpointAsset(
+        g,
+        x,
+        y,
+        size,
+        isReal,
+        true,
+        stateVariant === 1,
+        0.8
+      );
     },
   },
 ];
@@ -981,8 +688,8 @@ export class ObjectGuideModal {
       card.add(rLabel);
 
       const rG = scene.add.graphics();
-      item.renderExactAsset(rG, previewX1, previewY, 44, true, 0);
       card.add(rG);
+      item.renderExactAsset(rG, previewX1, previewY, 44, true, 0, card);
 
       // 2. Shadow World Box (Dark)
       const sBox = scene.add.graphics();
@@ -1003,13 +710,13 @@ export class ObjectGuideModal {
       card.add(sLabel);
 
       const sG = scene.add.graphics();
-      item.renderExactAsset(sG, previewX2, previewY, 44, false, item.hasMultipleStates ? 1 : 0);
       card.add(sG);
+      item.renderExactAsset(sG, previewX2, previewY, 44, false, item.hasMultipleStates ? 1 : 0, card);
 
       // State label if multi-state
       if (item.hasMultipleStates) {
         const stateNote = scene.add
-          .text(-cardW / 2 + 98, previewY + previewBoxH / 2 + 10, 'OFF  •  ON STATES', {
+          .text(-cardW / 2 + 98, previewY + previewBoxH / 2 + 10, item.stateLabels ?? 'OFF  •  ON STATES', {
             fontFamily: 'system-ui, -apple-system, sans-serif',
             fontSize: '8px',
             color: '#00E5FF',

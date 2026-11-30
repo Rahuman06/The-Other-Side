@@ -21,6 +21,8 @@ describe('Final Production UI & Object Guide Verification', () => {
     const ids = ALL_GUIDE_OBJECTS.map((o) => o.id);
     expect(ids).toContain('characters');
     expect(ids).toContain('exit');
+    expect(ids).toContain('wall');
+    expect(ids).toContain('static_hazard');
     expect(ids).toContain('switch');
     expect(ids).toContain('door');
     expect(ids).toContain('saw');
@@ -34,6 +36,7 @@ describe('Final Production UI & Object Guide Verification', () => {
     expect(ids).toContain('destructible_wall');
     expect(ids).toContain('time_lock');
     expect(ids).toContain('movable_block');
+    expect(ids).toContain('magnetic_field');
     expect(ids).toContain('checkpoint');
   });
 

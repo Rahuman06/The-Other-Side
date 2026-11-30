@@ -183,8 +183,9 @@ export class VisualEffectsManager {
       const alpha = Math.max(0.05, m.baseAlpha + pulse * 0.05);
 
       const color = m.world === 'real' ? PALETTE.real.walls : PALETTE.shadow.walls;
+      const d = m.size * 1.8;
       this.ambientGraphics.fillStyle(color, alpha);
-      this.ambientGraphics.fillCircle(m.x, m.y, m.size);
+      this.ambientGraphics.fillRect(m.x - m.size * 0.9, m.y - m.size * 0.9, d, d);
     }
 
     // Subtle atmospheric fog drift bands
@@ -247,7 +248,8 @@ export class VisualEffectsManager {
         this.particleGraphics.lineStyle(1.5, p.color, alpha);
         this.particleGraphics.lineBetween(p.x, p.y, p.x - nx, p.y - ny);
       } else if (p.shape === 'circle') {
-        this.particleGraphics.fillCircle(p.x, p.y, p.size * (1 - lifeRatio * 0.5));
+        const d = p.size * 2 * (1 - lifeRatio * 0.5);
+        this.particleGraphics.fillRect(p.x - d / 2, p.y - d / 2, d, d);
       } else {
         const sz = p.size;
         this.particleGraphics.fillRect(p.x - sz / 2, p.y - sz / 2, sz, sz);

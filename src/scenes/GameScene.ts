@@ -39,6 +39,7 @@ export class GameScene extends Phaser.Scene {
 
   // UI Components
   private header!: Header;
+  private controlsGuide!: ControlsGuide;
   private touchControls!: TouchControls;
   private pauseModal!: PauseModal;
   private winModal!: WinModal;
@@ -46,6 +47,7 @@ export class GameScene extends Phaser.Scene {
   private settingsModal!: SettingsModal;
   private hintModal!: HintModal;
   private inputController!: InputController;
+  private responsiveControlsHandler: (() => void) | null = null;
 
   // Grid layout metrics
   private cellSize: number = 64;
@@ -72,6 +74,7 @@ export class GameScene extends Phaser.Scene {
   private hasTriggeredOutro: boolean = false;
   private isResumingFromPause: boolean = false;
   private reopenPauseAfterChildModal: boolean = false;
+  private hasRenderedPausedFrame: boolean = false;
   private pendingWinModal: { moves: number; best: number } | null = null;
 
   // Previous puzzle mechanism states for audio event synthesis
@@ -96,6 +99,7 @@ export class GameScene extends Phaser.Scene {
     this.hasTriggeredOutro = false;
     this.isResumingFromPause = false;
     this.reopenPauseAfterChildModal = false;
+    this.hasRenderedPausedFrame = false;
     this.pendingWinModal = null;
 
     this.storage = new StorageManager();
@@ -159,8 +163,8 @@ export class GameScene extends Phaser.Scene {
       }
     );
 
-    // 9. Controls Guide
-    new ControlsGuide(this, width, height);
+    // 9. Controls Guide (shown on desktop non-touch; hidden when mobile overlay buttons occupy bottom corners)
+    this.controlsGuide = new ControlsGuide(this, width, height);
 
     // 10. Touch Controls (In-Canvas Fallback - hidden to eliminate duplicate buttons)
     this.touchControls = new TouchControls(this, width, height, {
@@ -177,10 +181,24 @@ export class GameScene extends Phaser.Scene {
       onPause: () => this.togglePause(),
       onRestart: () => this.restartLevel(),
     });
-    const isMobile =
-      typeof window !== 'undefined' &&
-      ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 1024);
-    mobileControls.setVisible(isMobile);
+    const syncResponsiveControls = () => {
+      if (!this.sys || this.sys.settings.status >= Phaser.Scenes.SHUTDOWN) return;
+      const isMobile = this.isMobileControlsMode();
+      const canShowMobile = isMobile && this.session?.turnEngine.state === 'PLAYING' && !this.isAnyModalOpen();
+      mobileControls.setVisible(canShowMobile);
+      this.controlsGuide?.setVisible(!isMobile);
+    };
+    syncResponsiveControls();
+
+    if (typeof window !== 'undefined') {
+      const resizeListener = () => {
+        if (this.scene?.isActive('GameScene')) {
+          syncResponsiveControls();
+        }
+      };
+      this.responsiveControlsHandler = resizeListener;
+      window.addEventListener('resize', resizeListener, { passive: true });
+    }
 
     const closeChildModalToContext = () => {
       if (this.reopenPauseAfterChildModal) {
@@ -201,7 +219,7 @@ export class GameScene extends Phaser.Scene {
           pokiBridge.gameplayStart();
         }
       }
-      mobileControls.setVisible(isMobile && this.session.turnEngine.state === 'PLAYING' && !this.isAnyModalOpen());
+      syncResponsiveControls();
     };
 
     // 12. Modals
@@ -281,6 +299,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   public update(time: number, delta: number): void {
+    const isPausedOrModal = this.session?.turnEngine.state === 'PAUSED' || this.isAnyModalOpen();
+    if (isPausedOrModal && this.hasRenderedPausedFrame) {
+      return;
+    }
+    this.hasRenderedPausedFrame = isPausedOrModal;
+
     if (this.vfxManager) {
       this.vfxManager.update(time, delta);
     }
@@ -376,6 +400,7 @@ export class GameScene extends Phaser.Scene {
   private onResize(gameSize: Phaser.Structs.Size): void {
     const width = gameSize.width;
     const height = gameSize.height;
+    this.hasRenderedPausedFrame = false;
 
     this.renderWorldBackgrounds(width, height);
     this.calculateGridLayout(width, height);
@@ -456,11 +481,7 @@ export class GameScene extends Phaser.Scene {
           : rWalls.has(key);
 
         if (isWall) {
-          g.fillStyle(PALETTE.real.walls, 1);
-          g.fillRect(x, y, this.cellSize, this.cellSize);
-          // Architectural masonry inner bevel
-          g.lineStyle(1, 0x333333, 0.4);
-          g.strokeRect(x + 1, y + 1, this.cellSize - 2, this.cellSize - 2);
+          PuzzleObjectRenderer.drawWallTile(g, x + this.cellSize / 2, y + this.cellSize / 2, this.cellSize, true);
         } else {
           g.fillStyle(PALETTE.real.floor, 1);
           g.fillRect(x + 1, y + 1, this.cellSize - 2, this.cellSize - 2);
@@ -479,10 +500,7 @@ export class GameScene extends Phaser.Scene {
           : sWalls.has(key);
 
         if (isWall) {
-          g.fillStyle(PALETTE.shadow.walls, 1);
-          g.fillRect(x, y, this.cellSize, this.cellSize);
-          g.lineStyle(1, 0xdddddd, 0.4);
-          g.strokeRect(x + 1, y + 1, this.cellSize - 2, this.cellSize - 2);
+          PuzzleObjectRenderer.drawWallTile(g, x + this.cellSize / 2, y + this.cellSize / 2, this.cellSize, false);
         } else {
           g.fillStyle(PALETTE.shadow.floor, 1);
           g.fillRect(x + 1, y + 1, this.cellSize - 2, this.cellSize - 2);
@@ -494,13 +512,7 @@ export class GameScene extends Phaser.Scene {
     for (const hz of this.levelDef.hazards ?? []) {
       const isReal = hz.world === 'real';
       const coords = this.getScreenCoordinates(GridPoint.from(hz.position), isReal);
-      const color = isReal ? 0x171717 : 0xffffff;
-
-      g.lineStyle(2.5, color, 0.9);
-      const sz = this.cellSize * 0.42;
-      g.lineBetween(coords.x - sz, coords.y - sz, coords.x + sz, coords.y + sz);
-      g.lineBetween(coords.x - sz, coords.y + sz, coords.x + sz, coords.y - sz);
-      g.strokeRect(coords.x - sz * 0.8, coords.y - sz * 0.8, sz * 1.6, sz * 1.6);
+      PuzzleObjectRenderer.drawStaticHazardTile(g, coords.x, coords.y, this.cellSize, isReal);
     }
 
     if (this.session?.surpriseManager) {
@@ -509,19 +521,11 @@ export class GameScene extends Phaser.Scene {
           const pos = { x: c, y: r };
           if (this.session.surpriseManager.isDynamicHazard('real', pos)) {
             const coords = this.getScreenCoordinates(GridPoint.from(pos), true);
-            g.lineStyle(2.5, 0x171717, 0.9);
-            const sz = this.cellSize * 0.42;
-            g.lineBetween(coords.x - sz, coords.y - sz, coords.x + sz, coords.y + sz);
-            g.lineBetween(coords.x - sz, coords.y + sz, coords.x + sz, coords.y - sz);
-            g.strokeRect(coords.x - sz * 0.8, coords.y - sz * 0.8, sz * 1.6, sz * 1.6);
+            PuzzleObjectRenderer.drawStaticHazardTile(g, coords.x, coords.y, this.cellSize, true);
           }
           if (this.session.surpriseManager.isDynamicHazard('shadow', pos)) {
             const coords = this.getScreenCoordinates(GridPoint.from(pos), false);
-            g.lineStyle(2.5, 0xffffff, 0.9);
-            const sz = this.cellSize * 0.42;
-            g.lineBetween(coords.x - sz, coords.y - sz, coords.x + sz, coords.y + sz);
-            g.lineBetween(coords.x - sz, coords.y + sz, coords.x + sz, coords.y - sz);
-            g.strokeRect(coords.x - sz * 0.8, coords.y - sz * 0.8, sz * 1.6, sz * 1.6);
+            PuzzleObjectRenderer.drawStaticHazardTile(g, coords.x, coords.y, this.cellSize, false);
           }
         }
       }
@@ -1069,9 +1073,7 @@ export class GameScene extends Phaser.Scene {
     if (this.session.turnEngine.state === 'COMPLETED') return;
     if (this.isResumingFromPause || pokiBridge.isAdActive() || this.hintModal?.isAdInProgress()) return;
 
-    const isMobile =
-      typeof window !== 'undefined' &&
-      ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 1024);
+    const isMobile = this.isMobileControlsMode();
 
     if (this.session.turnEngine.state === 'PLAYING') {
       if (this.isAnyModalOpen()) return;
@@ -1111,9 +1113,17 @@ export class GameScene extends Phaser.Scene {
       this.header.setHeaderInteractive(true);
       this.inputController.setEnabled(true);
       MobileControlsOverlay.getInstance().setVisible(isMobile);
+      this.controlsGuide?.setVisible(!isMobile);
       this.header.setPauseText('PAUSE');
       pokiBridge.gameplayStart();
     }
+  }
+
+  private isMobileControlsMode(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 1024)
+    );
   }
 
   public isAnyModalOpen(): boolean {
@@ -1133,6 +1143,10 @@ export class GameScene extends Phaser.Scene {
   public shutdown(): void {
     BackdropRenderer.setMode('menu');
     this.scale.off('resize', this.onResize, this);
+    if (typeof window !== 'undefined' && this.responsiveControlsHandler) {
+      window.removeEventListener('resize', this.responsiveControlsHandler);
+      this.responsiveControlsHandler = null;
+    }
     pokiBridge.gameplayStop();
     AudioManager.getInstance().stopAllMusic();
     MobileControlsOverlay.getInstance().setVisible(false);
