@@ -1,7 +1,7 @@
 /* Auto-generated versioned cache worker for THE OTHER SIDE */
-const CACHE_NAME = 'the-other-side-3hofop';
+const CACHE_NAME = 'the-other-side-1y9cb94';
 const CACHE_PREFIX = 'the-other-side-';
-const PRECACHE_URLS = ["./","./index.html","./assets/phaser-0YPJO2g1.js","./assets/index-C7pwGTX0.js"];
+const PRECACHE_URLS = ["./","./index.html","./assets/phaser-0YPJO2g1.js","./assets/index-wfwe78wD.js"];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
